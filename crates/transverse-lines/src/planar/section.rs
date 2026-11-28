@@ -29,12 +29,6 @@ impl PlanarParams {
         true
     }
 
-    /// Whether the two traces of a pair are each other's image, so that they have an odd and an even mode. The
-    /// edge-coupled pair always; a stacked pair only with equal layers in a symmetric stack-up.
-    pub fn traces_are_equal(&self) -> bool {
-        true
-    }
-
     /// The half of [`Self::cross_section`] right of the mirror line.
     pub fn half_cross_section(&self, margin: f64) -> CrossSection {
         let g = self.geometry(margin);

@@ -241,8 +241,8 @@ fn wheeler_of_both_modes_of_a_pair_agrees_with_the_integral_of_the_surface_curre
 }
 
 /// Two thick strips of different widths above each other between two planes, in air: strip 1 (narrow, upper) and
-/// strip 2 (wide, lower). No planar geometry describes unequal traces yet, so this one is made here, together with
-/// the moving of its mesh with the walls.
+/// strip 2 (wide, lower). The planar line has no such structure, so it is made here, together with the moving of
+/// its mesh with the walls: it tests the coupling term of the resistance matrix with entries that all differ.
 #[derive(Clone, Copy)]
 struct Stacked {
     /// Widths of strip 1 and 2, thickness, gap between them, and distances to the planes above and below.

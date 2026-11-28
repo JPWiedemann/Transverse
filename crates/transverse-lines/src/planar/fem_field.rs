@@ -4,9 +4,9 @@ use transverse_core::TvResult;
 use transverse_core::fem::{corner_gradients, element_dofs};
 use transverse_core::postproc::mesh::{TriIndex, recover_nodal_corners};
 
+use super::PlanarParams;
 use super::fem::FemSolution;
 use super::field::drawing;
-use super::{ModeKind, PlanarParams};
 use crate::mesh_field::{FieldBasis, MeshFieldData};
 use crate::model::Excitation;
 use crate::section_solve::InputData;
@@ -16,22 +16,19 @@ fn excitations(sol: &FemSolution) -> Vec<Excitation> {
     let (Some(common), zdiff) = (sol.common_impedance(), sol.target_impedance()) else { return Vec::new() };
     let one =
         |key, label, drive, voltages: [f64; 2]| Excitation { key, label, drive, voltages: voltages.to_vec() };
-    // of unequal traces neither of these two voltage pairs is a mode
-    let equal = sol.modes[0].kind == ModeKind::Odd;
-    let mode = |name: &'static str| if equal { name } else { "" };
     // one driven trace excites both modes at once, so no impedance belongs to it
     let alone = |on: u8, off: u8| format!("+1 V on trace {on}, trace {off} at 0 V (both modes at once)");
     vec![
         one(
             "odd",
             "Differential",
-            format!("+1 V / -1 V on the pair{}, Zdiff = {zdiff:.2} Ohm", mode(" (odd mode)")),
+            format!("+1 V / -1 V on the pair (odd mode), Zdiff = {zdiff:.2} Ohm"),
             [1.0, -1.0],
         ),
         one(
             "even",
             "Common",
-            format!("+1 V on both traces{}, Zcomm = {common:.2} Ohm", mode(" (even mode)")),
+            format!("+1 V on both traces (even mode), Zcomm = {common:.2} Ohm"),
             [1.0, 1.0],
         ),
         one("trace1", "Trace 1 (left)", alone(1, 2), [1.0, 0.0]),
