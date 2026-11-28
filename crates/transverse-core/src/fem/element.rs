@@ -26,6 +26,12 @@ fn opposite_edge(t: [u32; 3], m: usize) -> (u32, u32) {
     (a.min(b), a.max(b))
 }
 
+/// The edges (node pairs `a < b`) of a triangulation in the order of [`super::Solved::edges`]: the midpoint degrees
+/// of freedom of quadratic elements follow the nodes in this order.
+pub fn triangle_edges(tris: &[[u32; 3]]) -> Vec<[u32; 2]> {
+    edges_of(tris).0
+}
+
 /// Unique edges of the triangulation and, per triangle, the edge index opposite to each vertex.
 fn edges_of(tris: &[[u32; 3]]) -> (Vec<[u32; 2]>, Vec<[u32; 3]>) {
     let mut index: HashMap<(u32, u32), u32> = HashMap::new();

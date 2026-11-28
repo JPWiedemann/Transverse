@@ -3,6 +3,7 @@
 
 import type { SavedForm } from './form';
 import type { UnitSystem } from './loss';
+import type { SynthTarget } from './types';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type FieldMode = 'e_db_lines' | 'e_db' | 'e_linear' | 'potential' | 'permittivity' | 'mesh';
@@ -11,8 +12,10 @@ export const FIELD_MODES: FieldMode[] = ['e_db_lines', 'e_db', 'e_linear', 'pote
 export interface LineSettings {
   form?: SavedForm;
   synthTarget?: string;
+  /** the synthesis target values as typed, one per quantity ("Z0", "Zdiff", "Zcomm") */
+  targets?: Record<string, string>;
+  /** older settings: one value for the first target and one for the second */
   synthZ0?: string;
-  /** the second target of a search in two dimensions, as typed */
   synthSecond?: string;
   /** electrical length to reach in degrees, as typed; empty keeps the line length */
   synthPhase?: string;
@@ -55,6 +58,23 @@ export function loadSettings(): Settings {
     // unreadable or blocked: start with defaults
   }
   return defaults();
+}
+
+const DEFAULT_TARGETS: Record<string, string> = { Z0: '50', Zdiff: '100', Zcomm: '30' };
+
+/** The target value of every quantity the synthesis targets of a line type solve for. The single values of older
+ * settings belong to the quantities of the target that was chosen then. */
+export function loadTargets(saved: LineSettings | undefined, targets: SynthTarget[]): Record<string, string> {
+  const quantities = targets.flatMap((t) => (t.second ? [t.quantity, t.second] : [t.quantity]));
+  const out = Object.fromEntries(quantities.map((q) => [q, DEFAULT_TARGETS[q] ?? '50']));
+  if (saved?.targets) {
+    for (const [q, text] of Object.entries(saved.targets)) if (typeof text === 'string') out[q] = text;
+    return out;
+  }
+  const chosen = targets.find((t) => t.id === saved?.synthTarget);
+  if (typeof saved?.synthZ0 === 'string') out[chosen?.quantity ?? 'Z0'] = saved.synthZ0;
+  if (typeof saved?.synthSecond === 'string') out[chosen?.second ?? 'Zcomm'] = saved.synthSecond;
+  return out;
 }
 
 /** Ids that line types had before: settings saved under them are read under the current id. */

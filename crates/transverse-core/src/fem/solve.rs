@@ -92,9 +92,11 @@ pub struct Solved {
     pub edges: Vec<[u32; 2]>,
 }
 
-/// Solve with element weights `weight(k)` (the permittivity, or 1 for air): one potential per signal.
-fn potentials(
+/// Solve with element weights `weight(k)` (the permittivity, or 1 for air): one potential per signal. `cond` says
+/// for every degree of freedom which conductor holds it (`None`: free), usually [`System::cond`].
+pub(super) fn potentials(
     sys: &System<'_>,
+    cond: &[Option<u8>],
     signals: usize,
     weight: &dyn Fn(usize) -> f64,
     ctl: &Ctl,
@@ -103,7 +105,7 @@ fn potentials(
     ctl.count_solve();
     let mut free = vec![usize::MAX; sys.ndof];
     let mut nfree = 0;
-    for (k, c) in sys.cond.iter().enumerate() {
+    for (k, c) in cond.iter().enumerate() {
         if c.is_none() {
             free[k] = nfree;
             nfree += 1;
@@ -124,7 +126,7 @@ fn potentials(
                 if free[a] == usize::MAX {
                     continue;
                 }
-                match sys.cond[b] {
+                match cond[b] {
                     // lower triangle: every unordered pair once
                     None => {
                         if free[a] >= free[b] {
@@ -145,7 +147,7 @@ fn potentials(
     llt.solve_in_place(rhs.as_mut());
     Ok((0..signals)
         .map(|s| {
-            let at = |k: usize| match sys.cond[k] {
+            let at = |k: usize| match cond[k] {
                 Some(c) => f64::from(usize::from(c) == s + 1),
                 None => rhs[(free[k], s)],
             };
@@ -163,10 +165,13 @@ pub fn solve_signals(inp: &FemInput<'_>, order: Order, ctl: &Ctl) -> TvResult<So
     }
     let signals = inp.signals()?;
     let sys = System::new(inp, order);
-    let v = potentials(&sys, signals, &|k| inp.er[k], ctl)?;
+    let v = potentials(&sys, &sys.cond, signals, &|k| inp.er[k], ctl)?;
     // a structure without dielectrics: the air solution is the same system
-    let v0 =
-        if inp.er.iter().all(|e| *e == 1.0) { v.clone() } else { potentials(&sys, signals, &|_| 1.0, ctl)? };
+    let v0 = if inp.er.iter().all(|e| *e == 1.0) {
+        v.clone()
+    } else {
+        potentials(&sys, &sys.cond, signals, &|_| 1.0, ctl)?
+    };
     // the energy of two solutions is their entry of the capacitance matrix
     let matrix = |u: &[Vec<f64>], weight: &dyn Fn(usize) -> f64| {
         SymMatrix::from_fn(signals, |i, j| EPS0 * sys.energy(&u[i], &u[j], weight))

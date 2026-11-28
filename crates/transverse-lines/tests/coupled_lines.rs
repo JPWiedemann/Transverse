@@ -43,6 +43,7 @@ fn stripline(b: f64, half: f64, strips: &[Strip]) -> CrossSection {
             .collect(),
         box_grounded: true,
         box_tag: 0,
+        mirrored: false,
     }
 }
 

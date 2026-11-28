@@ -128,6 +128,14 @@ pub fn build(cs: &CrossSection) -> TvResult<Pslg> {
         }
     }
 
+    // along a mirror line nothing is a conductor: no boundary condition, and no singular edge to refine towards
+    if cs.mirrored {
+        let on_line = |k: u32| (verts.pts[k as usize][0] - d[0]).abs() <= tol;
+        for e in edges.iter_mut().filter(|e| on_line(e.a) && on_line(e.b)) {
+            e.owner = None;
+        }
+    }
+
     // merge coinciding pieces, the highest-ranked owner wins
     edges.sort_by_key(|e| (e.a, e.b));
     let mut merged: Vec<PEdge> = Vec::new();
@@ -158,6 +166,7 @@ mod tests {
             items,
             box_grounded: true,
             box_tag: 9,
+            mirrored: false,
         }
     }
 
@@ -249,6 +258,26 @@ mod tests {
         let near: Vec<_> =
             g.pts.iter().filter(|p| (p[0] - 7.0).abs() < 1e-9 && (p[1] - 2.0).abs() < 1e-9).collect();
         assert_eq!(near.len(), 1);
+    }
+
+    #[test]
+    fn nothing_along_a_mirror_line_is_a_conductor() {
+        // half of a strip that crosses the line, a plane that ends on it, and the box
+        let mut c = cs(vec![
+            cond(Shape::rect(0.0, 1.0, 3.0, 2.0), SIGNAL, 1),
+            cond(Shape::segment([0.0, 3.0], [10.0, 3.0]), 0, 5),
+        ]);
+        c.mirrored = true;
+        let g = build(&c).unwrap();
+        let along = |e: &PEdge| g.pts[e.a as usize][0] == 0.0 && g.pts[e.b as usize][0] == 0.0;
+        assert!(g.edges.iter().filter(|e| along(e)).count() >= 3);
+        assert!(g.edges.iter().filter(|e| along(e)).all(|e| e.owner.is_none()));
+        // the other sides of the box and the conductors keep their owners
+        let tags: Vec<u8> = g.edges.iter().filter_map(|e| e.owner.map(|o| o.tag)).collect();
+        // the box: bottom, top, and the right side in two pieces
+        for (tag, count) in [(1, 3), (5, 1), (9, 4)] {
+            assert_eq!(tags.iter().filter(|t| **t == tag).count(), count, "tag {tag}");
+        }
     }
 
     #[test]
