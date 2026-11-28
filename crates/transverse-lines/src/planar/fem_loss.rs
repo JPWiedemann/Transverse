@@ -1,12 +1,15 @@
 //! Conductor and dielectric loss of the FEM backend.
 //!
-//! Conductor loss by Wheeler's incremental-inductance rule, exactly as for the grid ([`super::wheeler`]):
-//! all metal walls move by +dn / -dn in the air solution and dZ0/dn gives the loss, for every mode from its
-//! equivalent line. The shifted geometries are not meshed anew: the final mesh of the main solution is moved with
-//! the walls ([`super::fem_morph`]). Both solves then have the same elements, so their discretisation errors
-//! cancel in the difference.
+//! Conductor loss by Wheeler's incremental-inductance rule, as for the grid ([`super::wheeler`]), for all signals
+//! at once: all metal walls move by +dn / -dn in the air solution, and the change of the inductance matrix `L`
+//! with them gives the resistance matrix `R = Rs / mu0 * dL/dn` and the loss of every mode
+//! ([`transverse_core::modes::mode_loss_model`]; for one signal this is `dZ0_air/dn`). The shifted geometries are
+//! not meshed anew: the final mesh of the main solution is moved with the walls ([`super::fem_morph`]). Both
+//! solves then have the same elements, so their discretisation errors cancel in the difference.
 
 use transverse_core::losses::LossModel;
+use transverse_core::matrix::SymMatrix;
+use transverse_core::modes::{WallDerivative, mode_loss_model};
 use transverse_core::{Ctl, TvResult};
 
 use super::fem::FemSolution;
@@ -17,8 +20,8 @@ use super::{GapMode, MeshMode, PlanarParams};
 use crate::section_solve::half::solve_half_mesh;
 use crate::section_solve::solve_mesh;
 
-/// dZ0_air/dn [Ohm/m] of every mode of `sol`, with its mesh settings and domain.
-fn wheeler_dzdn_modes(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResult<Vec<f64>> {
+/// `dL/dn` of the solution `sol`, with its mesh settings and domain, and the metal it was made of.
+pub fn wall_derivative_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResult<WallDerivative> {
     let dn = wheeler_step(p);
     let pa = PlanarParams {
         er1: 1.0,
@@ -29,7 +32,7 @@ fn wheeler_dzdn_modes(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResul
         margin: if sol.margin > 0.0 { sol.margin } else { 1.0 },
         ..p.clone()
     };
-    let z = |d: f64| -> TvResult<Vec<f64>> {
+    let inductance = |d: f64| -> TvResult<SymMatrix> {
         ctl.msg(&format!("Conductor loss (Wheeler): wall shift {:+.2} um ...", d * 1e3));
         let q = pa.walls_receded(d);
         // where one half was solved, that half is moved and solved again
@@ -44,36 +47,40 @@ fn wheeler_dzdn_modes(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResul
                 solve_mesh(&q.cross_section(q.margin), mesh, sol.order, ctl)?.caps
             }
         };
-        Ok(mode_values(caps)?.1.iter().map(|m| m.z0).collect())
+        mode_values(caps, p.traces_are_equal())?.0.inductance()
     };
-    let (out, back) = (z(dn)?, z(-dn)?);
-    Ok(out.iter().zip(&back).map(|(a, b)| (a - b) / (2.0 * dn * 1e-3)).collect())
+    let (out, back) = (inductance(dn)?, inductance(-dn)?);
+    let per_metre = 2.0 * dn * 1e-3;
+    let dl_dn = SymMatrix::from_fn(out.n(), |i, j| (out.get(i, j) - back.get(i, j)) / per_metre);
+    Ok(WallDerivative { dl_dn, sigma: p.sigma, rq_mm: p.rq })
 }
 
-/// dZ0_air/dn [Ohm/m] of the mode `sol` is in.
-pub fn wheeler_dzdn_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResult<f64> {
-    Ok(wheeler_dzdn_modes(p, sol, ctl)?[sol.mode])
-}
-
-/// The loss model of every mode of a FEM solution: dielectric loss from G/omega, conductor loss from Wheeler.
-pub fn loss_models_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResult<Vec<LossModel>> {
-    let dzdn = wheeler_dzdn_modes(p, sol, ctl)?;
-    Ok(sol
-        .modes
+/// The loss model of every mode of `sol`: dielectric loss from G/omega, conductor loss from `walls`.
+pub fn loss_models(sol: &FemSolution, walls: &WallDerivative) -> Vec<LossModel> {
+    sol.modes
         .iter()
-        .zip(dzdn)
-        .map(|(m, dzdn)| LossModel {
+        .map(|m| LossModel {
             z0: m.z0,
             eeff: m.eeff,
             g_over_omega: m.g_over_omega,
-            dzdn,
-            sigma: p.sigma,
-            rq_mm: p.rq,
+            dzdn: mode_loss_model(&sol.caps, &m.mode, walls).dzdn,
+            sigma: walls.sigma,
+            rq_mm: walls.rq_mm,
         })
-        .collect())
+        .collect()
+}
+
+/// [`wall_derivative_fem`] and [`loss_models`] in one.
+pub fn loss_models_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResult<Vec<LossModel>> {
+    Ok(loss_models(sol, &wall_derivative_fem(p, sol, ctl)?))
 }
 
 /// The loss model of the mode `sol` is in.
 pub fn loss_model_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResult<LossModel> {
     Ok(loss_models_fem(p, sol, ctl)?[sol.mode])
+}
+
+/// dZ0_air/dn [Ohm/m] of the mode `sol` is in, as its equivalent line.
+pub fn wheeler_dzdn_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResult<f64> {
+    Ok(loss_model_fem(p, sol, ctl)?.dzdn)
 }

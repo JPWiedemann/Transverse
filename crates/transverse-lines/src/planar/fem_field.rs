@@ -16,19 +16,22 @@ fn excitations(sol: &FemSolution) -> Vec<Excitation> {
     let (Some(common), zdiff) = (sol.common_impedance(), sol.target_impedance()) else { return Vec::new() };
     let one =
         |key, label, drive, voltages: [f64; 2]| Excitation { key, label, drive, voltages: voltages.to_vec() };
+    // of unequal traces neither of these two voltage pairs is a mode
+    let equal = sol.modes[0].kind == ModeKind::Odd;
+    let mode = |name: &'static str| if equal { name } else { "" };
     // one driven trace excites both modes at once, so no impedance belongs to it
     let alone = |on: u8, off: u8| format!("+1 V on trace {on}, trace {off} at 0 V (both modes at once)");
     vec![
         one(
             "odd",
             "Differential",
-            format!("+1 V / -1 V on the pair (odd mode), Zdiff = {zdiff:.2} Ohm"),
+            format!("+1 V / -1 V on the pair{}, Zdiff = {zdiff:.2} Ohm", mode(" (odd mode)")),
             [1.0, -1.0],
         ),
         one(
             "even",
             "Common",
-            format!("+1 V on both traces (even mode), Zcomm = {common:.2} Ohm"),
+            format!("+1 V on both traces{}, Zcomm = {common:.2} Ohm", mode(" (even mode)")),
             [1.0, 1.0],
         ),
         one("trace1", "Trace 1 (left)", alone(1, 2), [1.0, 0.0]),
@@ -88,8 +91,8 @@ pub fn field_data_fem(p: &PlanarParams, sol: &FemSolution) -> TvResult<MeshField
         basis,
     };
     if !out.excitations.is_empty() {
-        let kind = sol.modes[sol.mode].kind;
-        out.select(usize::from(kind == ModeKind::Even));
+        // the excitation next to the mode the solution is in: differential for the first, common for the second
+        out.select(sol.mode);
     }
     Ok(out)
 }

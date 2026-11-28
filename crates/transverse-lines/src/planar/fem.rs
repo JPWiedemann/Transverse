@@ -9,7 +9,7 @@ use transverse_core::{Ctl, TvResult};
 use transverse_geom::{CrossSection, SizeSpec};
 use transverse_mesh::Mesh;
 
-use super::fem_modes::{ModeValues, mode_values};
+use super::fem_modes::{ModeValues, domain_watch, mode_values};
 use super::{MeshMode, PlanarParams};
 use crate::section_solve::half::{mesh_half, solve_half_mesh};
 use crate::section_solve::{Refinable, SectionSolution, refine_adaptively, solve_mesh};
@@ -147,8 +147,7 @@ fn solve_levels<T: Refinable>(
         fem::auto_margin_with(p.initial_margin(), opt.tol_pct, ctl, |m| {
             ctl.msg(&format!("Domain size check: margin {m:.3} mm ..."));
             let run = solve(m, &level_spec(p, m, opt.manual, 2.0))?;
-            // of a pair the symmetric matrices: the asymmetry of a coarse mesh alone is more than the check allows
-            impedance_matrix(&mode_values(run.caps)?.0)
+            domain_watch(&run.caps)
         })?
     };
     let (caps, payload, accuracy) = match opt.manual {
@@ -201,7 +200,7 @@ pub fn analyze_fem(p: &PlanarParams, opt: &FemOptions, ctl: &Ctl) -> TvResult<Fe
         };
     let adaptive = opt.refines_adaptively();
     let scale = if adaptive { opt.start_scale } else { accuracy.scales.last().copied().unwrap_or(1.0) };
-    let (caps, modes) = mode_values(caps)?;
+    let (caps, modes) = mode_values(caps, p.traces_are_equal())?;
     let mut out = FemSolution {
         // the values and potentials are those of the first mode, filled in below
         c: 0.0,

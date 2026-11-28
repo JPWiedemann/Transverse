@@ -41,19 +41,26 @@ fn print_fem(p: &PlanarParams, a: &PlanarFemAnalysis, secs: f64) {
         println!("Domain          : open structure, extension {:.3} mm", s.margin);
     }
     println!("@ f = {} GHz", p.f / 1e9);
-    match &a.even {
+    match &a.second {
         None => print_mode(p, &a.loss, &a.split),
-        Some(even) => {
+        Some(second) => {
             println!(
                 "Per mode below: impedance, L', C' and G' are those of one trace, the losses those of the mode."
             );
-            for (k, (loss, split)) in [(&a.loss, &a.split), (&even.loss, &even.split)].into_iter().enumerate()
+            for (k, (loss, split)) in
+                [(&a.loss, &a.split), (&second.loss, &second.split)].into_iter().enumerate()
             {
                 let m = &s.modes[k];
                 println!("--- {} ---", m.kind.label());
                 print_values(m.kind.impedance_name(), m.z0, m.eeff, m.l, m.c, m.g_over_omega);
                 print_mode(p, loss, split);
             }
+        }
+    }
+    if let Some(m) = &a.matrices {
+        println!("{:24}{:>12}{:>12}{:>12}", "Matrices (1 left, 2 right)", "11", "12", "22");
+        for (name, [x, y, z], digits) in m.rows() {
+            println!("  {name:22}{x:12.digits$}{y:12.digits$}{z:12.digits$}");
         }
     }
     println!("Time            : {secs:.2} s");
@@ -96,7 +103,7 @@ pub fn analyze_command(p: &PlanarParams, json_out: bool) -> Result<(), String> {
             "est_err": s.accuracy.est_err, "order": s.accuracy.order, "seconds": secs,
             "dzdn": a.loss.dzdn, "loss": a.loss.at(p.f), "split": a.split,
         });
-        if let Some(even) = &a.even {
+        if let Some(second) = &a.second {
             // the values above are those of the odd mode (per trace)
             let mode = |k: usize, loss: &LossModel, split: &Split| {
                 let m = &s.modes[k];
@@ -105,10 +112,12 @@ pub fn analyze_command(p: &PlanarParams, json_out: bool) -> Result<(), String> {
                     "g_over_omega": m.g_over_omega, "dzdn": loss.dzdn, "loss": loss.at(p.f), "split": split,
                 })
             };
+            // SI units per metre
+            out["matrices"] = serde_json::to_value(&a.matrices).expect("plain numbers");
             out["z_diff"] = s.target_impedance().into();
             out["z_comm"] = s.common_impedance().into();
             out["coupling"] = s.coupling().into();
-            out["modes"] = vec![mode(0, &a.loss, &a.split), mode(1, &even.loss, &even.split)].into();
+            out["modes"] = vec![mode(0, &a.loss, &a.split), mode(1, &second.loss, &second.split)].into();
         }
         println!("{}", serde_json::to_string_pretty(&out).unwrap());
     } else {

@@ -139,8 +139,8 @@ impl Difference {
 
 /// Loss model and ground split of mode `k`.
 fn of_mode(a: &PlanarFemAnalysis, k: usize) -> (&LossModel, &Split) {
-    match &a.even {
-        Some(even) if k == 1 => (&even.loss, &even.split),
+    match &a.second {
+        Some(second) if k == 1 => (&second.loss, &second.split),
         _ => (&a.loss, &a.split),
     }
 }
