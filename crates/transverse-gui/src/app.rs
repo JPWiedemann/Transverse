@@ -12,6 +12,7 @@ use transverse_core::units::{UnitSystem, parse_number};
 use transverse_gui::form::{FieldState, FormState, unit_options};
 use transverse_gui::prefs::{Prefs, ThemeChoice};
 use transverse_gui::settings::{self, LineSettings, Settings};
+use transverse_gui::targets::TargetValues;
 use transverse_gui::worker::{Job, Msg, Worker};
 use transverse_lines::model::{Analysis, LineModel, ParamKind, ParamSet, ParamSpec, is_visible};
 
@@ -49,9 +50,8 @@ pub struct App {
     synth_target: usize,
     /// The mode shown in the return-current and loss tabs (of a pair).
     shown_mode: usize,
-    z_target: String,
-    /// The second target of a search in two dimensions (Zcomm of a pair).
-    z_second: String,
+    /// The synthesis target values, one per quantity.
+    targets: TargetValues,
     /// Electrical length to reach in degrees; empty keeps the line length.
     phase_target: String,
     settings: Settings,
@@ -108,20 +108,14 @@ impl App {
         let mut loss_view = LossView::default();
         loss_view.load(&settings.ui);
         let mut synth_target = 0;
-        let mut z_target = "35".to_string();
-        let mut z_second = "30".to_string();
+        let mut targets = TargetValues::default();
         let mut phase_target = String::new();
         if let Some(ls) = settings.lines.get(model.id()) {
             form.load_saved(&*model, &ls.fields);
             if let Some(id) = ls.extra.get("synth_target").and_then(|v| v.as_str()) {
                 synth_target = model.synth_targets().iter().position(|t| t.id == id).unwrap_or(0);
             }
-            if let Some(z) = ls.extra.get("z_target").and_then(|v| v.as_str()) {
-                z_target = z.to_string();
-            }
-            if let Some(z) = ls.extra.get("z_second").and_then(|v| v.as_str()) {
-                z_second = z.to_string();
-            }
+            targets = TargetValues::load(&ls.extra, model.synth_targets().get(synth_target));
             if let Some(p) = ls.extra.get("phase_target").and_then(|v| v.as_str()) {
                 phase_target = p.to_string();
             }
@@ -131,8 +125,7 @@ impl App {
             form,
             synth_target,
             shown_mode: 0,
-            z_target,
-            z_second,
+            targets,
             phase_target,
             settings,
             settings_path,
@@ -200,8 +193,7 @@ impl App {
         let mut ls = LineSettings { fields: self.form.to_saved(), ..Default::default() };
         let target = self.model.synth_targets()[self.synth_target].id;
         ls.extra.insert("synth_target".into(), target.into());
-        ls.extra.insert("z_target".into(), self.z_target.clone().into());
-        ls.extra.insert("z_second".into(), self.z_second.clone().into());
+        self.targets.save(&mut ls.extra);
         ls.extra.insert("phase_target".into(), self.phase_target.clone().into());
         self.field_view.save(&mut self.settings.ui);
         self.prefs.save(&mut self.settings.ui);
@@ -222,8 +214,10 @@ impl App {
             }
         };
         let job = if synth {
-            let Some(z0) = parse_number(&self.z_target).filter(|z| *z > 0.0) else {
-                self.error = Some("Target impedance: enter a positive number".into());
+            let shown = self.shown_target(&self.form.control_set(&*self.model));
+            let quantity = self.model.synth_targets()[shown].quantity;
+            let Some(z0) = parse_number(self.targets.text(quantity)).filter(|z| *z > 0.0) else {
+                self.error = Some(format!("Target {quantity}: enter a positive number"));
                 return;
             };
             // the phase is optional: the line length follows from it (and eps_eff) after the Z0 synthesis
@@ -241,7 +235,7 @@ impl App {
             let target = &self.model.synth_targets()[target];
             let second = match target.second {
                 Some(name) => {
-                    let Some(z) = parse_number(&self.z_second).filter(|z| *z > 0.0) else {
+                    let Some(z) = parse_number(self.targets.text(name)).filter(|z| *z > 0.0) else {
                         self.error = Some(format!("Target {name}: enter a positive number"));
                         return;
                     };
@@ -441,12 +435,12 @@ impl App {
                     ui.end_row();
                     // the combo box may just have changed it: draw the targets it has now
                     ui.label(format!("Target {}", targets[self.synth_target].quantity));
-                    entry(ui, &mut self.z_target, true);
+                    entry(ui, self.targets.text(targets[self.synth_target].quantity), true);
                     ui.label("Ohm");
                     ui.end_row();
                     if let Some(name) = targets[self.synth_target].second {
                         ui.label(format!("Target {name}"));
-                        entry(ui, &mut self.z_second, true);
+                        entry(ui, self.targets.text(name), true);
                         ui.label("Ohm");
                         ui.end_row();
                     }
@@ -685,6 +679,20 @@ mod tests {
         for want in ["Target Zdiff", "Target Zcomm", "30", "w and d (Zdiff + Zcomm)"] {
             assert!(after.iter().any(|t| t == want), "{want}: {after:?}");
         }
+        // each quantity has its own box: what was typed for Zdiff does not show up as Z0
+        *app.targets.text("Zdiff") = "93".into();
+        *app.targets.text("Z0") = "47".into();
+        let shown = synthesis_texts(&mut app, &ctx);
+        assert!(shown.iter().any(|t| t == "93") && !shown.iter().any(|t| t == "47"), "{shown:?}");
+        let mut single = app.model.defaults();
+        single.set("signals", ParamValue::Num(0.0));
+        app.form.set_params(&*model, &single);
+        let shown = synthesis_texts(&mut app, &ctx);
+        assert!(shown.iter().any(|t| t == "47") && !shown.iter().any(|t| t == "93"), "{shown:?}");
+        app.form.set_params(&*model, &set);
+        app.synth_target = model.synth_targets().iter().position(|t| t.id == "pair_wd").unwrap();
+        let after = synthesis_texts(&mut app, &ctx);
+        assert!(after.iter().any(|t| t == "93"), "{after:?}");
         // the choice comes before the targets it decides about
         let row = |text: &str| after.iter().position(|t| t == text).unwrap();
         assert!(row("Vary") < row("Target Zdiff") && row("Target Zdiff") < row("Target Zcomm"), "{after:?}");

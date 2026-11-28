@@ -9,7 +9,7 @@
   import { Cancelled, Engine } from './lib/engine';
   import * as F from './lib/form';
   import { lineTypes, loadMeta, paramDefaults, paramSpecs, schematicOf, wavelengthOf } from './lib/meta';
-  import { applyTheme, loadSettings, saveSettings, type FieldMode, type Settings, type Theme } from './lib/settings';
+  import { applyTheme, loadSettings, saveSettings, type FieldMode, type Settings, type Theme, loadTargets } from './lib/settings';
   import type { AnalysisResult, LineInfo, ParamSet, ParamSpec } from './lib/types';
   import { parseNumber, type UnitSystem } from './lib/units';
 
@@ -33,8 +33,8 @@
   let form = $state<F.FormState>({});
   let wavelength: F.Wavelength = () => undefined;
   let synthTarget = $state('');
-  let synthZ0 = $state('50');
-  let synthSecond = $state('30');
+  /** the synthesis target values as typed, one per quantity */
+  let targetValues = $state<Record<string, string>>({});
   // electrical length to reach in degrees; empty keeps the line length
   let synthPhase = $state('');
   let theme = $state<Theme>(settings.theme);
@@ -123,14 +123,13 @@
     f = F.loadSaved(specs, f, saved?.form);
     form = f;
     synthTarget = l.synth_targets.some((t) => t.id === saved?.synthTarget) ? saved!.synthTarget! : (l.synth_targets[0]?.id ?? '');
-    synthZ0 = saved?.synthZ0 ?? '50';
-    synthSecond = saved?.synthSecond ?? '30';
+    targetValues = loadTargets(saved, l.synth_targets);
     synthPhase = saved?.synthPhase ?? '';
   }
 
   function persist() {
     if (!line) return;
-    settings.lines[line.id] = { form: F.toSaved(form), synthTarget, synthZ0, synthSecond, synthPhase };
+    settings.lines[line.id] = { form: F.toSaved(form), synthTarget, targets: $state.snapshot(targetValues), synthPhase };
     saveSettings(settings);
   }
 
@@ -193,9 +192,10 @@
   const analyze = () => run((p) => engine.analyze(line!.id, p, (t) => setStatus(t)), 'Analysis');
 
   function synthesize() {
-    const z0 = parseNumber(synthZ0);
+    const typed = targetValues[quantity] ?? '';
+    const z0 = parseNumber(typed);
     if (z0 === undefined || z0 <= 0) {
-      setStatus(`Target impedance: '${synthZ0.trim()}' is not a positive number`, 'error');
+      setStatus(`Target ${quantity}: '${typed.trim()}' is not a positive number`, 'error');
       return;
     }
     // the phase is optional: the line length follows from it (and eps_eff) after the Z0 synthesis
@@ -209,9 +209,10 @@
     }
     let second: number | undefined;
     if (secondQuantity) {
-      second = parseNumber(synthSecond);
+      const typedSecond = targetValues[secondQuantity] ?? '';
+      second = parseNumber(typedSecond);
       if (second === undefined || second <= 0) {
-        setStatus(`Target ${secondQuantity}: '${synthSecond.trim()}' is not a positive number`, 'error');
+        setStatus(`Target ${secondQuantity}: '${typedSecond.trim()}' is not a positive number`, 'error');
         return;
       }
     }
@@ -274,11 +275,11 @@
       </select>
     </label>
     <label>for {quantity} =
-      <input type="text" inputmode="decimal" class="value" aria-label="Target {quantity}" bind:value={synthZ0} disabled={busy} onchange={persist} /> Ω
+      <input type="text" inputmode="decimal" class="value" aria-label="Target {quantity}" bind:value={targetValues[quantity]} disabled={busy} onchange={persist} /> Ω
     </label>
     {#if secondQuantity}
       <label>{secondQuantity} =
-        <input type="text" inputmode="decimal" class="value" aria-label="Target {secondQuantity}" bind:value={synthSecond} disabled={busy} onchange={persist} /> Ω
+        <input type="text" inputmode="decimal" class="value" aria-label="Target {secondQuantity}" bind:value={targetValues[secondQuantity]} disabled={busy} onchange={persist} /> Ω
       </label>
     {/if}
     <label title="electrical length at the analysis frequency; the line length is set from it. Empty keeps the line length.">phase =

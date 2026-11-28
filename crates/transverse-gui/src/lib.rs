@@ -3,4 +3,5 @@
 pub mod form;
 pub mod prefs;
 pub mod settings;
+pub mod targets;
 pub mod worker;

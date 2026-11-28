@@ -377,3 +377,26 @@ test('a change made while the field image is still rendering is not lost', async
     await expect(page.locator('.bar')).toContainText(unit);
   }
 });
+
+test('Z0 and Zdiff have target values of their own, also after a reload', async ({ page }) => {
+  const signals = page.locator('#p-signals');
+  await page.getByLabel('Target Z0').fill('47');
+  await page.getByLabel('Target Z0').blur();
+  await signals.selectOption({ label: 'Differential pair (edge-coupled)' });
+  await expect(page.getByLabel('Target Zdiff')).toHaveValue('100');
+  await page.getByLabel('Target Zdiff').fill('93');
+  await page.getByLabel('Target Zdiff').blur();
+  await signals.selectOption({ label: 'Single' });
+  await expect(page.getByLabel('Target Z0')).toHaveValue('47');
+  await signals.selectOption({ label: 'Differential pair (edge-coupled)' });
+  await expect(page.getByLabel('Target Zdiff')).toHaveValue('93');
+  // every search of a pair that solves for Zdiff shows that one value
+  await page.getByLabel('Synthesize').selectOption({ label: 'w and d (Zdiff + Zcomm)' });
+  await expect(page.getByLabel('Target Zdiff')).toHaveValue('93');
+  await expect(page.getByLabel('Target Zcomm')).toHaveValue('30');
+  await page.reload();
+  await expect(page.getByLabel('Target Zdiff')).toHaveValue('93', { timeout: 30_000 });
+  await signals.selectOption({ label: 'Single' });
+  await expect(page.getByLabel('Target Z0')).toHaveValue('47');
+});
+
