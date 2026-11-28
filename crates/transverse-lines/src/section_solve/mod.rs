@@ -1,5 +1,8 @@
 //! Solving a [`CrossSection`] with any number of signal conductors: the bridge between a mesh and the finite
-//! elements of the core, and the adaptive refinement of a section. What the line types share.
+//! elements of the core, and the adaptive refinement of a section. What the line types share. A symmetric
+//! structure can be solved on one half of its section ([`half`]).
+
+pub mod half;
 
 use transverse_core::fem::{self, FemInput, Level, LevelRun, Order, Solved};
 use transverse_core::modes::CapMatrices;
@@ -64,21 +67,33 @@ pub fn solve_mesh(
     Ok(LevelRun { caps, nodes, payload: SectionSolution { mesh, solved } })
 }
 
+/// A solved mesh that the adaptive refinement can take further: split the marked triangles and solve again.
+pub trait Refinable: Sized {
+    /// `cs` is the section the mesh was made from; `max_nodes` bounds the nodes of the whole structure.
+    fn refine(&self, cs: &CrossSection, max_nodes: usize, ctl: &Ctl) -> TvResult<LevelRun<Self>>;
+}
+
+impl Refinable for SectionSolution {
+    fn refine(&self, cs: &CrossSection, max_nodes: usize, ctl: &Ctl) -> TvResult<LevelRun<Self>> {
+        let data = InputData::new(cs, &self.mesh);
+        let eta = fem::error_indicators(&data.input(&self.mesh), &self.solved)?;
+        let marked = fem::mark(&eta, MARK_FRACTION, MIN_MARKED);
+        let mesh = transverse_mesh::refine_marked(&self.mesh, &marked, max_nodes)?;
+        solve_mesh(cs, mesh, Order::P2, ctl)
+    }
+}
+
 /// Solve the mesh that `first` returns, then split the elements with the largest error indicators until every
 /// impedance has settled to `tol_pct` percent. Quadratic elements only.
-pub fn refine_adaptively(
+pub fn refine_adaptively<T: Refinable>(
     cs: &CrossSection,
     tol_pct: f64,
     max_nodes: usize,
     ctl: &Ctl,
-    mut first: impl FnMut() -> TvResult<LevelRun<SectionSolution>>,
-) -> TvResult<(CapMatrices, SectionSolution, Level)> {
-    fem::converge_adaptive(tol_pct, MAX_ROUNDS, ctl, |_, prev: Option<&SectionSolution>| {
-        let Some(prev) = prev else { return first() };
-        let data = InputData::new(cs, &prev.mesh);
-        let eta = fem::error_indicators(&data.input(&prev.mesh), &prev.solved)?;
-        let marked = fem::mark(&eta, MARK_FRACTION, MIN_MARKED);
-        let mesh = transverse_mesh::refine_marked(&prev.mesh, &marked, max_nodes)?;
-        solve_mesh(cs, mesh, Order::P2, ctl)
+    mut first: impl FnMut() -> TvResult<LevelRun<T>>,
+) -> TvResult<(CapMatrices, T, Level)> {
+    fem::converge_adaptive(tol_pct, MAX_ROUNDS, ctl, |_, prev: Option<&T>| match prev {
+        Some(prev) => prev.refine(cs, max_nodes, ctl),
+        None => first(),
     })
 }

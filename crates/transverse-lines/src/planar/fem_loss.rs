@@ -14,6 +14,7 @@ use super::fem_modes::mode_values;
 use super::fem_morph::move_mesh;
 use super::wheeler::wheeler_step;
 use super::{GapMode, MeshMode, PlanarParams};
+use crate::section_solve::half::solve_half_mesh;
 use crate::section_solve::solve_mesh;
 
 /// dZ0_air/dn [Ohm/m] of every mode of `sol`, with its mesh settings and domain.
@@ -31,9 +32,19 @@ fn wheeler_dzdn_modes(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> TvResul
     let z = |d: f64| -> TvResult<Vec<f64>> {
         ctl.msg(&format!("Conductor loss (Wheeler): wall shift {:+.2} um ...", d * 1e3));
         let q = pa.walls_receded(d);
-        let mesh = move_mesh(&sol.mesh, p, &q, sol.margin, q.margin);
-        let run = solve_mesh(&q.cross_section(q.margin), mesh, sol.order, ctl)?;
-        Ok(mode_values(run.caps)?.1.iter().map(|m| m.z0).collect())
+        // where one half was solved, that half is moved and solved again
+        let caps = match &sol.half {
+            Some(half) => {
+                let mesh = move_mesh(half, p, &q, sol.margin, q.margin);
+                let cs = q.half_cross_section(q.margin);
+                solve_half_mesh(&cs, mesh, sol.caps.signals(), sol.order, ctl)?.caps
+            }
+            None => {
+                let mesh = move_mesh(&sol.mesh, p, &q, sol.margin, q.margin);
+                solve_mesh(&q.cross_section(q.margin), mesh, sol.order, ctl)?.caps
+            }
+        };
+        Ok(mode_values(caps)?.1.iter().map(|m| m.z0).collect())
     };
     let (out, back) = (z(dn)?, z(-dn)?);
     Ok(out.iter().zip(&back).map(|(a, b)| (a - b) / (2.0 * dn * 1e-3)).collect())

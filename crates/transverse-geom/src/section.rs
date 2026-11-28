@@ -44,6 +44,10 @@ pub struct CrossSection {
     pub items: Vec<Item>,
     pub box_grounded: bool,
     pub box_tag: Tag,
+    /// The left side of the domain is a mirror line: the section is one half of a symmetric structure. Nothing
+    /// along that side is a conductor, whatever shapes end there; the solver sets the condition on it.
+    #[serde(default)]
+    pub mirrored: bool,
 }
 
 impl CrossSection {
@@ -113,6 +117,7 @@ mod tests {
             ],
             box_grounded: true,
             box_tag: 9,
+            mirrored: false,
         }
     }
 

@@ -9,10 +9,13 @@ mod converge;
 mod element;
 mod field;
 mod flux;
+mod mirror;
 mod solve;
 
 pub use adapt::{converge_adaptive, error_indicators, mark, residual_indicators};
 pub use converge::{Level, LevelRun, auto_margin_with, converge};
+pub use element::triangle_edges;
 pub use field::{corner_gradients, element_dofs, p2_values};
 pub use flux::{BoundaryFlux, boundary_fluxes};
+pub use mirror::{HalfSolved, Parity, error_indicators_half, solve_half};
 pub use solve::{FemInput, Lumped, Order, Solved, solve_signals};

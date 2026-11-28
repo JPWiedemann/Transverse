@@ -79,6 +79,9 @@ pub fn report_fem(title: &str, p: &PlanarParams, a: &PlanarFemAnalysis) -> Strin
         "Mesh            : finite elements (quadratic), {nodes} nodes, {elements} triangles, min. edge {:.2} um",
         super::fem_summary::min_edge(&sol.mesh) * 1e3
     );
+    if sol.half.is_some() {
+        let _ = writeln!(s, "                  (the structure is symmetric: one half solved, then mirrored)");
+    }
     if acc.nodes.len() >= 2 {
         let z0 = acc.z0();
         let k = z0.len();

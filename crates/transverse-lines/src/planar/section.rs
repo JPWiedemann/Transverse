@@ -23,6 +23,18 @@ impl PlanarParams {
         self.stackup().cross_section([-g.xd, g.xd, g.ymin, g.ymax])
     }
 
+    /// Whether the cross-section is its own mirror image about x = 0, so that one half of it can be solved. One
+    /// trace and the edge-coupled pair are; a stacked pair with an offset between its layers will not be.
+    pub fn is_mirror_symmetric(&self) -> bool {
+        true
+    }
+
+    /// The half of [`Self::cross_section`] right of the mirror line.
+    pub fn half_cross_section(&self, margin: f64) -> CrossSection {
+        let g = self.geometry(margin);
+        self.stackup().half_cross_section([-g.xd, g.xd, g.ymin, g.ymax])
+    }
+
     /// Element sizes of the first mesh level: the sizes of the grid's first level, coarse cells in the open
     /// space around the board.
     pub fn size_spec(&self, margin: f64) -> SizeSpec {

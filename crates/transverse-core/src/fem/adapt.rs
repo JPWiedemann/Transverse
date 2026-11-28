@@ -31,6 +31,19 @@ pub fn residual_indicators(
     v: &[f64],
     weight: &dyn Fn(usize) -> f64,
 ) -> TvResult<Vec<f64>> {
+    residual_indicators_mirrored(inp, edges, v, weight, &[])
+}
+
+/// As [`residual_indicators`] on one half of a symmetric structure. `reflected` are the edges on the mirror line
+/// across which the solution continues as its own mirror image (no flux there): each is judged as the edge between
+/// a triangle and its image, where the normal flux jumps by twice what it is on one side.
+pub(super) fn residual_indicators_mirrored(
+    inp: &FemInput<'_>,
+    edges: &[[u32; 2]],
+    v: &[f64],
+    weight: &dyn Fn(usize) -> f64,
+    reflected: &[[u32; 2]],
+) -> TvResult<Vec<f64>> {
     let dofs = element_dofs(inp, edges)?;
     if v.len() != inp.pts.len() + edges.len() {
         return Err(TvError::InvalidParam("fem: wrong number of potentials".into()));
@@ -53,6 +66,7 @@ pub fn residual_indicators(
         (p[0] - q[0]).hypot(p[1] - q[1])
     };
 
+    let reflected: HashSet<(u32, u32)> = reflected.iter().map(|e| (e[0].min(e[1]), e[0].max(e[1]))).collect();
     let mut eta = vec![0.0; inp.tris.len()];
     // interior edges, found at their second triangle
     let mut first: HashMap<(u32, u32), usize> = HashMap::new();
@@ -72,9 +86,15 @@ pub fn residual_indicators(
             if conductor.contains(&key) {
                 continue;
             }
-            let Some(&other) = first.get(&key) else {
-                first.insert(key, k);
-                continue;
+            // the other triangle: the neighbour found earlier, or the image of this one beyond the mirror line
+            let image = reflected.contains(&key);
+            let other = match first.get(&key) {
+                Some(&other) => other,
+                None if image => k,
+                None => {
+                    first.insert(key, k);
+                    continue;
+                }
             };
             let len = dist(a, b);
             let (pa, pb) = (inp.pts[key.0 as usize], inp.pts[key.1 as usize]);
@@ -95,11 +115,15 @@ pub fn residual_indicators(
                 weight(q) * (g[0] * normal[0] + g[1] * normal[1])
             };
             // the jump is linear along the edge: Simpson's rule integrates its square exactly
-            let jump = [0.0, 0.5, 1.0].map(|s| flux(k, s) - flux(other, s));
+            let jump =
+                [0.0, 0.5, 1.0].map(|s| if image { 2.0 * flux(k, s) } else { flux(k, s) - flux(other, s) });
             let integral = len / 6.0 * (jump[0].powi(2) + 4.0 * jump[1].powi(2) + jump[2].powi(2));
             let term = len * integral / (0.5 * (weight(k) + weight(other)));
             eta[k] += 0.5 * term;
-            eta[other] += 0.5 * term;
+            // the half of the image belongs to the other side of the mirror line
+            if !image {
+                eta[other] += 0.5 * term;
+            }
         }
     }
     Ok(eta)
