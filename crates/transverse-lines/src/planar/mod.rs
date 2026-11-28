@@ -21,6 +21,7 @@ mod fem_morph;
 mod fem_split;
 mod fem_summary;
 mod field;
+mod form_specs;
 mod grid;
 mod ground_split;
 mod matrices;

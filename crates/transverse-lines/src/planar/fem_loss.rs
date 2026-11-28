@@ -47,7 +47,7 @@ pub fn wall_derivative_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> Tv
                 solve_mesh(&q.cross_section(q.margin), mesh, sol.order, ctl)?.caps
             }
         };
-        mode_values(caps, p.traces_are_equal())?.0.inductance()
+        mode_values(caps)?.0.inductance()
     };
     let (out, back) = (inductance(dn)?, inductance(-dn)?);
     let per_metre = 2.0 * dn * 1e-3;

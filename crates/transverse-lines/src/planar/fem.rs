@@ -200,7 +200,7 @@ pub fn analyze_fem(p: &PlanarParams, opt: &FemOptions, ctl: &Ctl) -> TvResult<Fe
         };
     let adaptive = opt.refines_adaptively();
     let scale = if adaptive { opt.start_scale } else { accuracy.scales.last().copied().unwrap_or(1.0) };
-    let (caps, modes) = mode_values(caps, p.traces_are_equal())?;
+    let (caps, modes) = mode_values(caps)?;
     let mut out = FemSolution {
         // the values and potentials are those of the first mode, filled in below
         c: 0.0,
