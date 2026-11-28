@@ -75,7 +75,7 @@ fn a_pair_far_apart_is_two_single_lines() {
     let apart = PlanarParams { signals: Signals::Pair, d: 3.0, ..single.clone() };
     let one = full_analysis_fem(&single, &Ctl::new()).unwrap();
     let two = full_analysis_fem(&apart, &Ctl::new()).unwrap();
-    let even = two.even.as_ref().unwrap();
+    let even = two.second.as_ref().unwrap();
     for (k, loss) in [&two.loss, &even.loss].into_iter().enumerate() {
         let m = &two.sol.modes[k];
         assert!(rel(m.z0, one.sol.z0) < 1.5e-3, "mode {k}: {} vs {}", m.z0, one.sol.z0);
@@ -90,7 +90,7 @@ fn a_pair_far_apart_is_two_single_lines() {
 #[test]
 fn both_modes_split_their_ground_currents() {
     let a = full_analysis_fem(&pair(), &Ctl::new()).unwrap();
-    let even = &a.even.as_ref().unwrap().split;
+    let even = &a.second.as_ref().unwrap().split;
     for split in [&a.split, even] {
         for shares in [&split.field, &split.current] {
             use transverse_lines::planar::GroundCat;

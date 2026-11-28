@@ -477,8 +477,8 @@ fn mode_result(
 fn to_analysis(title: &str, p: &PlanarParams, a: PlanarFemAnalysis) -> TvResult<Analysis> {
     let s = &a.sol;
     let mut modes = vec![mode_result(p, &s.modes[0], &a.loss, &a.split, s.margin)];
-    if let Some(even) = &a.even {
-        modes.push(mode_result(p, &s.modes[1], &even.loss, &even.split, s.margin));
+    if let Some(second) = &a.second {
+        modes.push(mode_result(p, &s.modes[1], &second.loss, &second.split, s.margin));
     }
     let pair = s.common_impedance().zip(s.coupling()).map(|(z_comm, coupling)| PairResult {
         z_diff: s.target_impedance(),
@@ -492,7 +492,7 @@ fn to_analysis(title: &str, p: &PlanarParams, a: PlanarFemAnalysis) -> TvResult<
         field: Some(FieldData::from_mesh(field_data_fem(p, s)?)),
         accuracy: Some(fem_accuracy(s)),
         freq: std::iter::once(a.loss)
-            .chain(a.even.as_ref().map(|even| even.loss))
+            .chain(a.second.as_ref().map(|second| second.loss))
             .map(|loss| Box::new(loss) as _)
             .collect(),
     })

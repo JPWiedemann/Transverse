@@ -4,9 +4,9 @@ use transverse_core::losses::LossModel;
 use transverse_core::{Ctl, TvResult};
 
 use super::fem::{FemSolution, analyze_fem};
-use super::fem_loss::loss_models_fem;
+use super::fem_loss::{loss_models, wall_derivative_fem};
 use super::fem_split::ground_split_fem;
-use super::{PlanarParams, Split};
+use super::{LineMatrices, PlanarParams, Split};
 
 /// Losses and ground split of one mode.
 pub struct ModeAnalysis {
@@ -20,20 +20,24 @@ pub struct PlanarFemAnalysis {
     /// Of the first mode.
     pub loss: LossModel,
     pub split: Split,
-    /// The even (common) mode of a pair.
-    pub even: Option<ModeAnalysis>,
+    /// The second mode of a pair: the even (common) one of equal traces.
+    pub second: Option<ModeAnalysis>,
+    /// The matrices per unit length of a pair.
+    pub matrices: Option<LineMatrices>,
 }
 
 /// Losses and ground splits for an existing solution.
 pub fn analysis_from_fem(p: &PlanarParams, sol: FemSolution, ctl: &Ctl) -> TvResult<PlanarFemAnalysis> {
-    let mut losses = loss_models_fem(p, &sol, ctl)?.into_iter();
+    let walls = wall_derivative_fem(p, &sol, ctl)?;
+    let mut losses = loss_models(&sol, &walls).into_iter();
     let split = ground_split_fem(p, &sol)?;
     let loss = losses.next().expect("every solution has a mode");
-    let even = match losses.next() {
+    let second = match losses.next() {
         Some(loss) => Some(ModeAnalysis { loss, split: ground_split_fem(p, &sol.in_mode(1))? }),
         None => None,
     };
-    Ok(PlanarFemAnalysis { sol, loss, split, even })
+    let matrices = if second.is_some() { Some(LineMatrices::new(&sol, &walls, p.f)?) } else { None };
+    Ok(PlanarFemAnalysis { sol, loss, split, second, matrices })
 }
 
 /// FEM solution, Wheeler conductor loss with the dielectric loss model, and the ground split.

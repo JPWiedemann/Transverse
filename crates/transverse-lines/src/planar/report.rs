@@ -3,7 +3,8 @@
 use std::fmt::Write;
 
 use super::{
-    EtchMode, GroundCat, PlanarAnalysis, PlanarFemAnalysis, PlanarParams, Shares, Split, WideSide, analytic,
+    EtchMode, GroundCat, LineMatrices, PlanarAnalysis, PlanarFemAnalysis, PlanarParams, Shares, Split,
+    WideSide, analytic,
 };
 use transverse_core::losses::LossModel;
 use transverse_core::units::format_g;
@@ -52,8 +53,8 @@ pub fn report_fem(title: &str, p: &PlanarParams, a: &PlanarFemAnalysis) -> Strin
         let m = &sol.modes[k];
         Lumped { z0: m.z0, eeff: m.eeff, l: m.l, c: m.c }
     };
-    match (&a.even, sol.common_impedance(), sol.coupling()) {
-        (Some(even), Some(common), Some(coupling)) => {
+    match (&a.second, sol.common_impedance(), sol.coupling()) {
+        (Some(second), Some(common), Some(coupling)) => {
             let _ =
                 writeln!(s, "Zdiff           = {:8.3} Ohm  (2 x odd-mode impedance)", sol.target_impedance());
             let _ = writeln!(s, "Zcomm           = {common:8.3} Ohm  (even-mode impedance / 2)");
@@ -62,7 +63,8 @@ pub fn report_fem(title: &str, p: &PlanarParams, a: &PlanarFemAnalysis) -> Strin
                 s,
                 "Per mode below: impedance, L', C', R' and G' are those of one trace; the losses in dB, delay and phase\nare those of the mode as a whole.\n"
             );
-            for (k, (loss, split)) in [(&a.loss, &a.split), (&even.loss, &even.split)].into_iter().enumerate()
+            for (k, (loss, split)) in
+                [(&a.loss, &a.split), (&second.loss, &second.split)].into_iter().enumerate()
             {
                 let kind = sol.modes[k].kind;
                 let _ = writeln!(s, "--- {} ---", kind.label());
@@ -70,6 +72,9 @@ pub fn report_fem(title: &str, p: &PlanarParams, a: &PlanarFemAnalysis) -> Strin
             }
         }
         _ => mode_lines(&mut s, p, "Z0", &lumped(0), &a.loss, &a.split),
+    }
+    if let Some(m) = &a.matrices {
+        matrix_lines(&mut s, p, m);
     }
     analytic_line(&mut s, p);
     let acc = &sol.accuracy;
@@ -269,6 +274,18 @@ fn mode_lines(w: &mut String, p: &PlanarParams, z: &str, sol: &Lumped, loss: &Lo
     }
     if e.coplanar {
         let _ = writeln!(w, "  90 % of coplanar current within {:.3} mm of the gap edge", split.x90_cop);
+    }
+    let _ = writeln!(w);
+}
+
+/// The matrices per unit length of a pair.
+fn matrix_lines(w: &mut String, p: &PlanarParams, m: &LineMatrices) {
+    let _ =
+        writeln!(w, "Matrices (1 = left trace, 2 = right trace; R' and G' at {} GHz)", format_g(p.f / 1e9));
+    let _ = writeln!(w, "{:24}{:>12}{:>12}{:>12}", "", "11", "12", "22");
+    for (name, values, digits) in m.rows() {
+        let [a, b, c] = values;
+        let _ = writeln!(w, "  {name:22}{a:12.digits$}{b:12.digits$}{c:12.digits$}");
     }
     let _ = writeln!(w);
 }
