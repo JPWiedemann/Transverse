@@ -3,6 +3,8 @@
 
 use eframe::egui::{self, Color32, FontId, Pos2, Rect, Shape, Stroke, vec2};
 
+use crate::theme;
+
 pub struct LegendEntry {
     pub label: String,
     pub color: Color32,
@@ -14,8 +16,15 @@ const ROW: f32 = 17.0;
 const SAMPLE: f32 = 30.0;
 const PAD: f32 = 7.0;
 
-/// Draw the legend in the top-right corner of `frame`, `top_offset` points below its upper edge.
-pub fn draw(ui: &egui::Ui, frame: Rect, top_offset: f32, entries: &[LegendEntry]) {
+/// The upper corner of the plot that the legend is drawn in: the one the curves leave free.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Corner {
+    Left,
+    Right,
+}
+
+/// Draw the legend in a top corner of `frame`, `top_offset` points below its upper edge.
+pub fn draw(ui: &egui::Ui, frame: Rect, corner: Corner, top_offset: f32, entries: &[LegendEntry]) {
     if entries.is_empty() {
         return;
     }
@@ -26,10 +35,13 @@ pub fn draw(ui: &egui::Ui, frame: Rect, top_offset: f32, entries: &[LegendEntry]
         entries.iter().map(|e| painter.layout_no_wrap(e.label.clone(), font.clone(), text_col)).collect();
     let text_w = galleys.iter().map(|g| g.size().x).fold(0.0, f32::max);
     let size = vec2(PAD + SAMPLE + 6.0 + text_w + PAD, entries.len() as f32 * ROW + 2.0 * PAD - 4.0);
-    let rect =
-        Rect::from_min_size(Pos2::new(frame.right() - size.x - 8.0, frame.top() + 8.0 + top_offset), size);
-    painter.rect_filled(rect, 3.0, ui.visuals().extreme_bg_color.gamma_multiply(0.85));
-    painter.rect_stroke(rect, 3.0, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
+    let left = match corner {
+        Corner::Left => frame.left() + 8.0,
+        Corner::Right => frame.right() - size.x - 8.0,
+    };
+    let rect = Rect::from_min_size(Pos2::new(left, frame.top() + 8.0 + top_offset), size);
+    painter.rect_filled(rect, 6.0, theme::of(ui).panel.gamma_multiply(0.92));
+    painter.rect_stroke(rect, 6.0, ui.visuals().widgets.noninteractive.bg_stroke, egui::StrokeKind::Inside);
     for (i, (e, g)) in entries.iter().zip(galleys).enumerate() {
         let y = rect.top() + PAD + i as f32 * ROW + ROW / 2.0 - 2.0;
         let (a, b) = (Pos2::new(rect.left() + PAD, y), Pos2::new(rect.left() + PAD + SAMPLE, y));

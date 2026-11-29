@@ -17,7 +17,7 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: t
 
 async function analyze(page: Page) {
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
-  await expect(status(page)).toContainText('Analysis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -42,6 +42,12 @@ test('analyzes the default stack-up', async ({ page }) => {
   await expect(status(page)).toContainText(/Z0 = 34\.98/);
   await expect(page.locator('.card', { hasText: 'Z0' }).first()).toContainText('34.98');
   await expect(page.locator('.report')).toContainText('Ground split');
+  await expect(page.locator('.sheet-table', { hasText: 'Ground split' })).toContainText('Ground plane 1');
+  await expect(page.locator('.sheet-table', { hasText: 'At 1 GHz' })).toContainText('dB/mm');
+  // the tables follow the unit system
+  await page.getByLabel('Units').selectOption('imperial');
+  await expect(page.locator('.sheet-table', { hasText: 'At 1 GHz' })).toContainText('dB/in');
+  await page.getByLabel('Units').selectOption('metric');
   expect(errors).toEqual([]);
 });
 
@@ -84,7 +90,7 @@ test('synthesizes the trace width for 35 ohm', async ({ page }) => {
   await page.locator('#p-w').fill('0.5');
   await page.getByLabel('Target Z0').fill('35');
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   const w = Number(await page.locator('#p-w').inputValue());
   expect(Math.abs(w / 0.3605 - 1)).toBeLessThan(3e-3);
 });
@@ -94,19 +100,19 @@ test('synthesis with a phase also sets the line length', async ({ page }) => {
   await page.getByLabel('Target Z0').fill('35');
   // empty phase keeps the length
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   await expect(page.locator('#p-length')).toHaveValue('100');
   // with a phase the length follows: a quarter wavelength, 66.004 / 4 mm for this stack-up at 2.4 GHz
   await page.getByLabel('Target phase').fill('90');
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   const length = Number(await page.locator('#p-length').inputValue());
   expect(Math.abs(length / (66.0036 / 4) - 1)).toBeLessThan(1e-3);
   await expect(page.locator('.card', { hasText: 'Electrical length' })).toContainText('90.00');
   await expect(page.locator('.card', { hasText: 'Wavelength' })).toContainText('66.0');
   // an analysis keeps the length and calculates the phase
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
-  await expect(status(page)).toContainText('Analysis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   await expect(page.locator('.card', { hasText: 'Electrical length' })).toContainText('90.00');
   // a bad phase is reported and nothing runs
   await page.getByLabel('Target phase').fill('abc');
@@ -119,7 +125,7 @@ test('cancel stops a long solve and the page keeps working', async ({ page }) =>
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await expect(status(page)).toContainText(/Refinement|Meshing/, { timeout: 30_000 });
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(status(page)).toContainText('Cancelled');
+  await expect(status(page)).toContainText('Cancelled after');
   await page.locator('#p-tol').fill('0.5');
   await analyze(page);
   await expect(status(page)).toContainText(/Z0 = 34\.98/);
@@ -148,6 +154,27 @@ test('remembers the form, unit and theme after a reload, but not the tab', async
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
+test('the actions stay below the form, and folded groups are remembered', async ({ page }) => {
+  const form = (await page.getByRole('region', { name: 'Parameters' }).boundingBox())!;
+  const button = page.getByRole('button', { name: 'Analyze', exact: true });
+  expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(form.y + form.height);
+  await expect(button).toBeInViewport();
+
+  const geometry = page.getByText('Geometry', { exact: true });
+  await geometry.click();
+  await expect(page.locator('#p-w')).toBeHidden();
+  await page.reload();
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#p-w')).toBeHidden();
+  // a bad value in a folded group opens it
+  await geometry.click();
+  await page.locator('#p-w').fill('abc');
+  await geometry.click();
+  await expect(page.locator('#p-w')).toBeHidden();
+  await button.click();
+  await expect(page.locator('#p-w')).toBeVisible();
+});
+
 test('fields that do not apply are hidden', async ({ page }) => {
   await expect(page.locator('#p-dmin')).toHaveCount(0);
   await page.getByLabel('Mode', { exact: true }).selectOption({ label: 'Manual' });
@@ -163,7 +190,7 @@ test('fields that do not apply are hidden', async ({ page }) => {
   await analyze(page);
   await expect(page.locator('.report')).toContainText('stripline');
   // the gap cannot be synthesised without a coplanar ground
-  await expect(page.getByLabel('Synthesize', { exact: false }).first().locator('option')).toHaveText(['w']);
+  await expect(page.getByLabel('Vary').locator('option')).toHaveText(['w']);
   await page.getByLabel('Coplanar ground').check();
   await expect(page.locator('#p-s')).toHaveValue('abc');
 
@@ -249,3 +276,154 @@ test('the field views draw the triangle mesh', async ({ page }) => {
   await expect(page.locator('path.tri')).toHaveAttribute('d', /^M/);
   expect(errors).toEqual([]);
 });
+
+test('a differential pair shows both modes and is synthesized for Zdiff', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.locator('#p-signals').selectOption({ label: 'Differential pair' });
+  await page.locator('#p-w').fill('0.2');
+  await page.locator('#p-s').fill('0.2');
+  await analyze(page);
+  await expect(status(page)).toContainText(/Zdiff = 92\.4\d* Ohm, Zcomm = 28\.5\d* Ohm, \d+ nodes/);
+  await expect(page.locator('.card', { hasText: 'Zdiff' })).toContainText('92.4');
+  await expect(page.locator('.card', { hasText: 'Zcomm' })).toContainText('28.5');
+  await expect(page.locator('.report')).toContainText('Even mode (common)');
+
+  // one ground split per mode
+  await tab(page, 'Return current').click();
+  await expect(page.getByRole('img', { name: /Return current density/ })).toBeVisible();
+  const table = page.locator('table.split');
+  const odd = await table.innerText();
+  await page.getByLabel('Shown mode').selectOption({ label: 'Even (common)' });
+  await expect.poll(() => table.innerText()).not.toBe(odd);
+
+  // the loss tab shows the mode chosen there or in the return-current tab, each with its own losses
+  await tab(page, 'Loss vs f').click();
+  await expect(page.getByText(/Loss vs frequency \(Zeven \(per trace\)/)).toBeVisible();
+  const plot = page.getByRole('img', { name: /loss versus frequency/ });
+  await expect(plot.locator('path.total')).toHaveAttribute('d', /^M/);
+  const readLoss = async () => {
+    const box = (await plot.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(page.locator('.readout')).toContainText('Total:');
+    return page.locator('.readout').innerText();
+  };
+  const evenLoss = await readLoss();
+  await page.getByLabel('Shown mode').selectOption({ label: 'Odd (differential)' });
+  await expect(page.getByText(/Loss vs frequency \(Zodd \(per trace\)/)).toBeVisible();
+  await expect.poll(readLoss).not.toBe(evenLoss);
+
+  // the field of the differential excitation
+  await tab(page, 'Field').click();
+  await expect(page.locator('.bar canvas')).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByText(/\+1 V \/ -1 V on the pair/)).toBeVisible();
+  await page.getByLabel('Field view').selectOption('potential');
+  // the other excitations: the title, the potential under the cursor and the colour scale follow
+  const field = page.getByRole('img', { name: 'Field in the cross-section' });
+  const drive = page.getByLabel('Drive');
+  await expect(drive.locator('option')).toHaveText(['Differential', 'Common', 'Trace 1 (left)', 'Trace 2 (right)']);
+  const image = () => page.locator('.box canvas').evaluate((c: HTMLCanvasElement) => c.toDataURL());
+  let before = await image();
+  for (const [label, title] of [
+    ['Common', /even mode\), Zcomm = 28\.5/],
+    ['Trace 1 (left)', /\+1 V on trace 1, trace 2 at 0 V/],
+    ['Trace 2 (right)', /\+1 V on trace 2, trace 1 at 0 V/],
+    ['Differential', /odd mode\), Zdiff = 92\.4/],
+  ] as const) {
+    await drive.selectOption({ label });
+    await expect(page.getByText(title)).toBeVisible();
+    await expect.poll(image).not.toBe(before);
+    before = await image();
+  }
+  // the choice stays when the tab is left, and the view is not moved by a change of drive
+  await drive.selectOption({ label: 'Common' });
+  await tab(page, 'Results').click();
+  await tab(page, 'Field').click();
+  await expect(drive).toHaveValue('1');
+  await expect(field).toBeVisible();
+
+  // the target is the differential impedance, and the pair gap can be varied
+  await page.getByLabel('Vary').selectOption({ label: 'pair gap d (w fixed)' });
+  await page.getByLabel('Target Zdiff').fill('90');
+  await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
+  await expect(status(page)).toContainText(/Zdiff = (89\.\d|90\.\d)/);
+  expect(Number(await page.locator('#p-d').inputValue())).toBeLessThan(0.2);
+
+  // back to one trace the target is Z0 again
+  await page.locator('#p-signals').selectOption({ label: 'Single' });
+  await expect(page.getByLabel('Target Z0')).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test('a stripline pair is synthesized by the gap, and by width and gap for Zdiff and Zcomm', async ({ page }) => {
+  const errors = watchErrors(page);
+  await page.locator('#p-signals').selectOption({ label: 'Differential pair' });
+  await page.getByLabel('Coplanar ground').uncheck();
+  await page.locator('#p-w').fill('0.15');
+  // the pair gap can be varied without a coplanar ground
+  await page.getByLabel('Vary').selectOption({ label: 'pair gap d (w fixed)' });
+  await page.getByLabel('Target Zdiff').fill('100');
+  await expect(page.getByLabel('Target Zcomm')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
+  await expect(status(page)).toContainText(/Zdiff = (99\.[89]|100\.[01])/);
+
+  await page.getByLabel('Vary').selectOption({ label: 'w and d (Zdiff + Zcomm)' });
+  await page.getByLabel('Target Zcomm').fill('abc');
+  await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
+  await expect(status(page)).toContainText('Target Zcomm');
+  await page.getByLabel('Target Zcomm').fill('33');
+  await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
+  await expect(status(page)).toContainText('Done in', { timeout: 90_000 });
+  await expect(page.locator('.card', { hasText: 'Zdiff' })).toContainText(/(99\.[89]|100\.[01])/);
+  await expect(page.locator('.card', { hasText: 'Zcomm' })).toContainText(/(32\.9|33\.0)/);
+  // targets no pair can have are explained
+  await page.getByLabel('Target Zcomm').fill('20');
+  await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
+  await expect(status(page)).toContainText('Zcomm must be above Zdiff / 4');
+  await page.getByLabel('Target Zcomm').fill('25.01');
+  await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
+  await expect(status(page)).toContainText('too weak to fix the gap');
+  expect(errors).toEqual([]);
+});
+
+
+test('a change made while the field image is still rendering is not lost', async ({ page }) => {
+  await page.locator('#p-signals').selectOption({ label: 'Differential pair' });
+  await analyze(page);
+  await tab(page, 'Field').click();
+  await expect(page.locator('.bar')).toContainText('dBV/m', { timeout: 20_000 });
+  // drive and view changed in one go: the second change arrives while the image of the first is being made
+  for (const [drive, view, unit] of [
+    ['Common', 'potential', 'V [V]'],
+    ['Differential', 'e_db', 'dBV/m'],
+    ['Trace 1 (left)', 'permittivity', 'er'],
+  ] as const) {
+    await page.getByLabel('Drive').selectOption({ label: drive });
+    await page.getByLabel('Field view').selectOption(view);
+    await expect(page.locator('.bar')).toContainText(unit);
+  }
+});
+
+test('Z0 and Zdiff have target values of their own, also after a reload', async ({ page }) => {
+  const signals = page.locator('#p-signals');
+  await page.getByLabel('Target Z0').fill('47');
+  await page.getByLabel('Target Z0').blur();
+  await signals.selectOption({ label: 'Differential pair' });
+  await expect(page.getByLabel('Target Zdiff')).toHaveValue('100');
+  await page.getByLabel('Target Zdiff').fill('93');
+  await page.getByLabel('Target Zdiff').blur();
+  await signals.selectOption({ label: 'Single' });
+  await expect(page.getByLabel('Target Z0')).toHaveValue('47');
+  await signals.selectOption({ label: 'Differential pair' });
+  await expect(page.getByLabel('Target Zdiff')).toHaveValue('93');
+  // every search of a pair that solves for Zdiff shows that one value
+  await page.getByLabel('Vary').selectOption({ label: 'w and d (Zdiff + Zcomm)' });
+  await expect(page.getByLabel('Target Zdiff')).toHaveValue('93');
+  await expect(page.getByLabel('Target Zcomm')).toHaveValue('30');
+  await page.reload();
+  await expect(page.getByLabel('Target Zdiff')).toHaveValue('93', { timeout: 30_000 });
+  await signals.selectOption({ label: 'Single' });
+  await expect(page.getByLabel('Target Z0')).toHaveValue('47');
+});
+

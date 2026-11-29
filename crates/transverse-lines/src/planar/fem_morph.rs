@@ -77,7 +77,8 @@ pub(super) fn move_mesh(mesh: &Mesh, p: &PlanarParams, q: &PlanarParams, margin:
                 map(pt[0], &from.x(f), &to.x(f))
             }
         };
-        *pt = [x, map(pt[1], &from.y, &to.y)];
+        // the structure stays symmetric: the mirror line of a half mesh must not move by rounding
+        *pt = [if pt[0] == 0.0 { 0.0 } else { x }, map(pt[1], &from.y, &to.y)];
     }
     out
 }

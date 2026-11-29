@@ -120,6 +120,7 @@ impl Geo {
             items,
             box_grounded: true,
             box_tag: T_BOX,
+            mirrored: false,
         }
     }
     /// Domain area minus the copper that has thickness.

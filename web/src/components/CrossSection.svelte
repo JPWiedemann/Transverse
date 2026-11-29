@@ -83,6 +83,6 @@
     max-height: 70vh;
     border: 1px solid var(--border);
     border-radius: 8px;
-    font-family: system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font);
   }
 </style>

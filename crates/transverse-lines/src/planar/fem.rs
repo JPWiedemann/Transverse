@@ -2,13 +2,17 @@
 //! the mesh where the error indicator is large until Z0 has settled (or solve uniform mesh levels, or one
 //! manual mesh). The finite-difference path ([`super::analyze`]) is separate.
 
-use transverse_core::fem::{self, FemInput, Level, LevelRun, Order};
+use transverse_core::fem::{self, Level, LevelRun, Order};
+use transverse_core::modes::{CapMatrices, impedance_matrix};
 use transverse_core::quasistatic::GridSource;
 use transverse_core::{Ctl, TvResult};
-use transverse_geom::{CrossSection, SIGNAL, SizeSpec};
+use transverse_geom::{CrossSection, SizeSpec};
 use transverse_mesh::Mesh;
 
+use super::fem_modes::{ModeValues, domain_watch, mode_values};
 use super::{MeshMode, PlanarParams};
+use crate::section_solve::half::{mesh_half, solve_half_mesh};
+use crate::section_solve::{Refinable, SectionSolution, refine_adaptively, solve_mesh};
 
 /// Options of the FEM analysis.
 #[derive(Clone, Copy, Debug)]
@@ -27,6 +31,9 @@ pub struct FemOptions {
     pub order: Order,
     /// Refine where the error indicator is large instead of uniformly (automatic mesh only).
     pub adaptive: bool,
+    /// Solve one half of a structure that is its own mirror image (the same results from less work). The whole
+    /// width is the reference of the tests.
+    pub symmetry: bool,
 }
 
 /// First mesh level of the uniform refinement: coarse, so that the three levels needed for the error estimate
@@ -36,15 +43,12 @@ pub const START_SCALE: f64 = 4.0;
 /// coarse, because the refinement puts the elements where they are needed.
 pub const ADAPTIVE_BASE: f64 = 4.0;
 pub const MAX_LEVELS: usize = 12;
-/// Fraction of the squared error indicator that the refined elements carry (Doerfler marking).
-const MARK_FRACTION: f64 = 0.5;
-/// Fewest elements marked per round, as a fraction of all: at the start nearly all of the indicator sits in a
-/// handful of elements at the conductor corners, and marking only those would take many rounds.
-const MIN_MARKED: f64 = 0.03;
-/// Largest number of adaptive rounds.
-const MAX_ROUNDS: usize = 60;
 
 impl FemOptions {
+    fn refines_adaptively(&self) -> bool {
+        self.adaptive && self.manual.is_none() && self.order == Order::P2
+    }
+
     /// Uniform mesh levels instead of adaptive refinement (with the coarse first level they need).
     pub fn uniform(self) -> Self {
         Self { adaptive: false, start_scale: START_SCALE, ..self }
@@ -62,11 +66,15 @@ impl PlanarParams {
             max_levels: MAX_LEVELS,
             order: Order::P2,
             adaptive: true,
+            symmetry: true,
         }
     }
 }
 
 /// Result of a FEM analysis: lumped values, accuracy, and the finest mesh with its potentials.
+///
+/// The values and potentials `v`, `v0` are those of one mode ([`Self::mode`]) as an equivalent line per trace: of
+/// the line itself with one trace, and of the odd mode of a pair unless [`Self::in_mode`] chose the even one.
 #[derive(Clone, Debug)]
 pub struct FemSolution {
     /// Capacitance with dielectrics [F/m].
@@ -78,10 +86,20 @@ pub struct FemSolution {
     pub eeff: f64,
     /// Inductance per metre [H/m].
     pub l: f64,
+    /// All modes, and the one the values above belong to.
+    pub modes: Vec<ModeValues>,
+    pub mode: usize,
+    /// Capacitance matrices (symmetric for a pair).
+    pub caps: CapMatrices,
+    /// Potentials with one signal at 1 V each, with dielectrics and in air.
+    pub signal_v: Vec<Vec<f64>>,
+    pub signal_v0: Vec<Vec<f64>>,
     pub accuracy: Level,
     /// Domain extension used [mm] (0 for closed structures).
     pub margin: f64,
     pub mesh: Mesh,
+    /// The half mesh that was solved and mirrored to `mesh`, if the structure was solved on one half.
+    pub half: Option<Mesh>,
     /// Potentials of the finest level: with dielectrics and in air.
     pub v: Vec<f64>,
     pub v0: Vec<f64>,
@@ -94,47 +112,6 @@ pub struct FemSolution {
     pub adaptive: bool,
 }
 
-/// Mesh and potentials of one level.
-pub(super) struct Payload {
-    pub mesh: Mesh,
-    pub v: Vec<f64>,
-    pub v0: Vec<f64>,
-    pub edges: Vec<[u32; 2]>,
-    pub lumped: fem::Lumped,
-}
-
-/// Per-triangle materials and the fixed potentials of a mesh, owned so that [`FemInput`] can borrow them.
-pub(super) struct InputData {
-    pub er: Vec<f64>,
-    pub tand: Vec<f64>,
-    pub fixed: Vec<Option<f64>>,
-    /// Conductor boundary edges: with quadratic elements their midpoints are fixed as well.
-    pub fixed_edges: Vec<([u32; 2], f64)>,
-}
-
-impl InputData {
-    pub fn new(cs: &CrossSection, mesh: &Mesh) -> Self {
-        let volt = |id: u8| if id == SIGNAL { 1.0 } else { 0.0 };
-        Self {
-            er: mesh.tri_mat.iter().map(|m| cs.materials[usize::from(*m)].er).collect(),
-            tand: mesh.tri_mat.iter().map(|m| cs.materials[usize::from(*m)].tand).collect(),
-            fixed: mesh.node_cond.iter().map(|c| c.map(volt)).collect(),
-            fixed_edges: mesh.edges.iter().map(|e| ([e.a.min(e.b), e.a.max(e.b)], volt(e.id))).collect(),
-        }
-    }
-
-    pub fn input<'a>(&'a self, mesh: &'a Mesh) -> FemInput<'a> {
-        FemInput {
-            pts: &mesh.pts,
-            tris: &mesh.tris,
-            er: &self.er,
-            tand: &self.tand,
-            fixed: &self.fixed,
-            fixed_edges: &self.fixed_edges,
-        }
-    }
-}
-
 /// Size field of a level: the first-level sizes (or the manual ones) scaled by `scale`.
 fn level_spec(p: &PlanarParams, margin: f64, sizes: Option<(f64, f64)>, scale: f64) -> SizeSpec {
     match sizes {
@@ -144,59 +121,23 @@ fn level_spec(p: &PlanarParams, margin: f64, sizes: Option<(f64, f64)>, scale: f
     .scaled(scale)
 }
 
-/// Mesh and solve one level with the size field `spec`.
-pub(super) fn solve_level(
-    p: &PlanarParams,
+/// The finest level of an analysis: capacitances, the solved mesh of the kind `T` and how it was reached.
+struct Finest<T> {
     margin: f64,
-    spec: &SizeSpec,
-    max_nodes: usize,
-    order: Order,
-    ctl: &Ctl,
-) -> TvResult<LevelRun<Payload>> {
-    let cs = p.cross_section(margin);
-    let mesh = transverse_mesh::mesh(&cs, spec, max_nodes, ctl)?;
-    solve_mesh(&cs, mesh, order, ctl)
+    caps: CapMatrices,
+    payload: T,
+    accuracy: Level,
 }
 
-/// Solve on a given mesh of `cs`.
-pub(super) fn solve_mesh(
-    cs: &CrossSection,
-    mesh: Mesh,
-    order: Order,
-    ctl: &Ctl,
-) -> TvResult<LevelRun<Payload>> {
-    let data = InputData::new(cs, &mesh);
-    let s = fem::solve_lumped(&data.input(&mesh), order, ctl)?;
-    let nodes = mesh.pts.len();
-    let payload = Payload { mesh, v: s.v, v0: s.v0, edges: s.edges, lumped: s.lumped };
-    Ok(LevelRun { lumped: s.lumped, nodes, payload })
-}
-
-/// Solve, then split the elements with the largest error indicators, until Z0 has settled.
-fn refine_adaptively(
+/// Domain extension and mesh levels of an analysis, for whole or half sections: `section(margin)` is what is meshed,
+/// `solve(margin, spec)` meshes and solves it once.
+fn solve_levels<T: Refinable>(
     p: &PlanarParams,
-    margin: f64,
-    spec: &SizeSpec,
     opt: &FemOptions,
     ctl: &Ctl,
-) -> TvResult<(fem::Lumped, Payload, Level)> {
-    let cs = p.cross_section(margin);
-    fem::converge_adaptive(opt.tol_pct, MAX_ROUNDS, ctl, |_, prev: Option<&Payload>| {
-        let Some(prev) = prev else {
-            return solve_level(p, margin, spec, opt.max_nodes, opt.order, ctl);
-        };
-        let data = InputData::new(&cs, &prev.mesh);
-        let inp = data.input(&prev.mesh);
-        let eta = fem::error_indicators(&inp, &prev.edges, &prev.v, &prev.v0, &prev.lumped)?;
-        let marked = fem::mark(&eta, MARK_FRACTION, MIN_MARKED);
-        let mesh = transverse_mesh::refine_marked(&prev.mesh, &marked, opt.max_nodes)?;
-        solve_mesh(&cs, mesh, opt.order, ctl)
-    })
-}
-
-/// Analyse one geometry with the FEM backend.
-pub fn analyze_fem(p: &PlanarParams, opt: &FemOptions, ctl: &Ctl) -> TvResult<FemSolution> {
-    p.validate()?;
+    section: impl Fn(f64) -> CrossSection,
+    solve: impl Fn(f64, &SizeSpec) -> TvResult<LevelRun<T>>,
+) -> TvResult<Finest<T>> {
     let margin = if p.closed() {
         0.0
     } else if opt.margin > 0.0 {
@@ -205,49 +146,85 @@ pub fn analyze_fem(p: &PlanarParams, opt: &FemOptions, ctl: &Ctl) -> TvResult<Fe
         // a coarse mesh is enough for the domain-size check, as for the grid (twice the base sizes)
         fem::auto_margin_with(p.initial_margin(), opt.tol_pct, ctl, |m| {
             ctl.msg(&format!("Domain size check: margin {m:.3} mm ..."));
-            Ok(solve_level(p, m, &level_spec(p, m, opt.manual, 2.0), opt.max_nodes, opt.order, ctl)?
-                .lumped
-                .z0())
+            let run = solve(m, &level_spec(p, m, opt.manual, 2.0))?;
+            domain_watch(&run.caps)
         })?
     };
-    let adaptive = opt.adaptive && opt.manual.is_none() && opt.order == Order::P2;
-    let (lumped, Payload { mesh, v, v0, edges, .. }, accuracy) = match opt.manual {
+    let (caps, payload, accuracy) = match opt.manual {
         Some(sizes) => {
             ctl.msg("Solving (manual mesh) ...");
-            let spec = level_spec(p, margin, Some(sizes), 1.0);
-            let r = solve_level(p, margin, &spec, opt.max_nodes, opt.order, ctl)?;
+            let r = solve(margin, &level_spec(p, margin, Some(sizes), 1.0))?;
             let acc = Level {
                 nodes: vec![r.nodes],
-                z0: vec![r.lumped.z0()],
+                zc: vec![impedance_matrix(&r.caps)?],
                 scales: vec![1.0],
                 est_err: 0.0,
                 order: None,
             };
-            (r.lumped, r.payload, acc)
+            (r.caps, r.payload, acc)
         }
-        None if adaptive => {
-            refine_adaptively(p, margin, &level_spec(p, margin, None, opt.start_scale), opt, ctl)?
+        None if opt.refines_adaptively() => {
+            let first = level_spec(p, margin, None, opt.start_scale);
+            refine_adaptively(&section(margin), opt.tol_pct, opt.max_nodes, ctl, || solve(margin, &first))?
         }
         None => fem::converge(opt.tol_pct, opt.max_levels, opt.start_scale, ctl, |scale, _| {
-            solve_level(p, margin, &level_spec(p, margin, None, scale), opt.max_nodes, opt.order, ctl)
+            solve(margin, &level_spec(p, margin, None, scale))
         })?,
     };
+    Ok(Finest { margin, caps, payload, accuracy })
+}
+
+/// Analyse one geometry with the FEM backend.
+pub fn analyze_fem(p: &PlanarParams, opt: &FemOptions, ctl: &Ctl) -> TvResult<FemSolution> {
+    p.validate()?;
+    let signals = if p.pair() { 2 } else { 1 };
+    // the finest level as a solution of the whole structure, and the half it was mirrored from
+    let (margin, caps, SectionSolution { mesh, solved }, half, accuracy) =
+        if opt.symmetry && p.is_mirror_symmetric() {
+            let section = |m: f64| p.half_cross_section(m);
+            let f = solve_levels(p, opt, ctl, section, |m, spec| {
+                let cs = section(m);
+                let mesh = mesh_half(&cs, spec, opt.max_nodes, ctl)?;
+                solve_half_mesh(&cs, mesh, signals, opt.order, ctl)
+            })?;
+            let whole = f.payload.mirrored(&section(f.margin))?;
+            (f.margin, f.caps, whole, Some(f.payload.mesh), f.accuracy)
+        } else {
+            let section = |m: f64| p.cross_section(m);
+            let f = solve_levels(p, opt, ctl, section, |m, spec| {
+                let cs = section(m);
+                let mesh = transverse_mesh::mesh(&cs, spec, opt.max_nodes, ctl)?;
+                solve_mesh(&cs, mesh, opt.order, ctl)
+            })?;
+            (f.margin, f.caps, f.payload, None, f.accuracy)
+        };
+    let adaptive = opt.refines_adaptively();
     let scale = if adaptive { opt.start_scale } else { accuracy.scales.last().copied().unwrap_or(1.0) };
-    Ok(FemSolution {
-        c: lumped.c,
-        c0: lumped.c0,
-        g_over_omega: lumped.g_over_omega,
-        z0: lumped.z0(),
-        eeff: lumped.eeff(),
-        l: lumped.l(),
+    let (caps, modes) = mode_values(caps)?;
+    let mut out = FemSolution {
+        // the values and potentials are those of the first mode, filled in below
+        c: 0.0,
+        c0: 0.0,
+        g_over_omega: 0.0,
+        z0: 0.0,
+        eeff: 0.0,
+        l: 0.0,
+        modes,
+        mode: 0,
+        caps,
+        signal_v: solved.v,
+        signal_v0: solved.v0,
         accuracy,
         margin,
         mesh,
-        v,
-        v0,
-        edges,
+        half,
+        v: Vec::new(),
+        v0: Vec::new(),
+        edges: solved.edges,
         order: opt.order,
         spec: level_spec(p, margin, opt.manual, scale),
         adaptive,
-    })
+    };
+    out.select_mode(0);
+    Ok(out)
 }

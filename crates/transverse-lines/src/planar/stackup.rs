@@ -1,7 +1,7 @@
 //! The structure as a stack-up: dielectric layers, copper layers with their traces and coplanar ground,
 //! ground planes and side walls. The mesher's cross-section, the field drawing and the moving mesh of the
-//! conductor loss are made from it. One trace in one copper layer today; further traces and copper layers
-//! (differential pairs) are further entries.
+//! conductor loss are made from it. One or two traces in one copper layer today; further copper layers (the
+//! stacked pair) are further entries.
 //!
 //! y = 0 is the bottom of the (lowest) copper layer, x = 0 the middle of the structure. All lengths in mm.
 
@@ -95,6 +95,16 @@ impl Stackup {
     /// The geometry for the mesher, in the box `domain = [x0, x1, y0, y1]` (grounded). Painting order is the
     /// precedence where pieces coincide: dielectrics, walls, planes, coplanar ground, traces.
     pub fn cross_section(&self, domain: [f64; 4]) -> CrossSection {
+        self.section(domain, false)
+    }
+
+    /// The half of the geometry right of the mirror line x = 0, for a structure that is symmetric about it. The
+    /// trace in this half is signal 1; a trace across the line is cut there.
+    pub fn half_cross_section(&self, domain: [f64; 4]) -> CrossSection {
+        self.section([0.0, domain[1], domain[2], domain[3]], true)
+    }
+
+    fn section(&self, domain: [f64; 4], half: bool) -> CrossSection {
         let [x0, x1, ..] = domain;
         let diel = |shape, m| Item { shape, paint: Paint::Dielectric(m) };
         let cond = |shape, id, tag| Item { shape, paint: Paint::Conductor { id, tag } };
@@ -117,7 +127,7 @@ impl Stackup {
         }
         let mut items: Vec<Item> =
             slabs.iter().chain(&fills).map(|s| diel(Shape::rect(x0, s.y0, x1, s.y1), s.material)).collect();
-        for side in [-self.wall_x, self.wall_x] {
+        for side in [-self.wall_x, self.wall_x].into_iter().filter(|&side| !half || side > 0.0) {
             for w in &self.walls {
                 items.push(cond(Shape::segment([side, w.y0], [side, w.y1]), GROUND, w.tag));
             }
@@ -149,10 +159,15 @@ impl Stackup {
             };
             if let Some([left, right]) = layer.ground {
                 items.push(cond(piece(right, x1, true, false), GROUND, C_COP));
-                items.push(cond(piece(x0, left, false, true), GROUND, C_COP));
+                if !half || left > 0.0 {
+                    items.push(cond(piece(x0, left, false, true), GROUND, C_COP));
+                }
             }
-            for t in &layer.traces {
-                items.push(cond(piece(t.x0, t.x1, true, true), t.signal, C_SIG));
+            for t in layer.traces.iter().filter(|t| !half || t.x1 > 0.0) {
+                // a trace across the mirror line is cut there: no flank on that side
+                let cut = half && t.x0 < 0.0;
+                let (left, signal) = if half { (t.x0.max(0.0), SIGNAL) } else { (t.x0, t.signal) };
+                items.push(cond(piece(left, t.x1, !cut, true), signal, C_SIG));
             }
         }
         CrossSection {
@@ -162,6 +177,7 @@ impl Stackup {
             items,
             box_grounded: true,
             box_tag: C_BND,
+            mirrored: half,
         }
     }
 }
@@ -177,7 +193,17 @@ impl PlanarParams {
             Material { er: er_gap, tand: tand_gap },
         ];
         let (ytop, ybot) = (p.t + p.h1, -p.h2);
-        let half = p.w / 2.0;
+        let outer = p.trace_half_width();
+        let traces = if p.pair() {
+            // signal 1 on the left, signal 2 on the right
+            let inner = p.d / 2.0;
+            vec![
+                Trace { x0: -outer, x1: -inner, signal: SIGNAL },
+                Trace { x0: inner, x1: outer, signal: SIGNAL + 1 },
+            ]
+        } else {
+            vec![Trace { x0: -outer, x1: outer, signal: SIGNAL }]
+        };
         let u = p.undercut();
         let layer = CopperLayer {
             y0: 0.0,
@@ -187,8 +213,8 @@ impl PlanarParams {
                 WideSide::Top => [u, 0.0],
             },
             fill: MAT_GAP,
-            traces: vec![Trace { x0: -half, x1: half, signal: SIGNAL }],
-            ground: p.coplanar.then(|| [-(half + p.s), half + p.s]),
+            traces,
+            ground: p.coplanar.then(|| [-(outer + p.s), outer + p.s]),
         };
         let mut walls = Vec::new();
         if p.side_walls {
