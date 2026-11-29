@@ -242,7 +242,9 @@ impl App {
                     }
                     let nodes = out.analysis.accuracy.as_ref().map_or(0, |a| a.nodes);
                     let headline = match &out.analysis.pair {
-                        Some(pair) => format!("Zdiff = {:.3} Ohm", pair.z_diff),
+                        Some(pair) => {
+                            format!("Zdiff = {:.3} Ohm, Zcomm = {:.3} Ohm", pair.z_diff, pair.z_comm)
+                        }
                         None => format!("Z0 = {:.3} Ohm", out.analysis.modes[0].z0),
                     };
                     self.status = format!("Done in {el:.1} s: {headline}, {nodes} nodes");

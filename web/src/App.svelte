@@ -175,14 +175,15 @@
     }
   }
 
-  async function run(start: (p: ParamSet) => Promise<AnalysisResult>, what: string) {
+  async function run(start: (p: ParamSet, onProgress: (text: string) => void) => Promise<AnalysisResult>) {
     const params = collect();
     if (!params || !line) return;
     busy = true;
-    setStatus(`${what}…`);
+    setStatus('Starting ...');
     const t0 = performance.now();
+    const seconds = () => ((performance.now() - t0) / 1000).toFixed(1);
     try {
-      const r = await start(params);
+      const r = await start(params, (t) => setStatus(`[${seconds().padStart(5)} s]  ${t}`));
       result = r;
       generation += 1;
       if (tab === 'cross-section') tab = 'results';
@@ -191,10 +192,11 @@
       persist();
       const z0 = r.summary.modes[0]?.z0;
       const pair = r.summary.pair;
-      const headline = pair ? `, Zdiff = ${pair.z_diff.toFixed(3)} Ω` : z0 ? `, Z0 = ${z0.toFixed(3)} Ω` : '';
-      setStatus(`${what} done in ${((performance.now() - t0) / 1000).toFixed(1)} s${headline}`, 'ok');
+      // the status texts are those of the desktop app
+      const headline = pair ? `Zdiff = ${pair.z_diff.toFixed(3)} Ohm, Zcomm = ${pair.z_comm.toFixed(3)} Ohm` : `Z0 = ${z0?.toFixed(3)} Ohm`;
+      setStatus(`Done in ${seconds()} s: ${headline}, ${r.summary.accuracy?.nodes ?? 0} nodes`, 'ok');
     } catch (e) {
-      if (e instanceof Cancelled) setStatus('Cancelled');
+      if (e instanceof Cancelled) setStatus(`Cancelled after ${seconds()} s`);
       else setStatus(e instanceof Error ? e.message : String(e), 'error');
     } finally {
       canSample = engine.canSample;
@@ -202,13 +204,13 @@
     }
   }
 
-  const analyze = () => run((p) => engine.analyze(line!.id, p, (t) => setStatus(t)), 'Analysis');
+  const analyze = () => run((p, progress) => engine.analyze(line!.id, p, progress));
 
   function synthesize() {
     const typed = targetValues[quantity] ?? '';
     const z0 = parseNumber(typed);
     if (z0 === undefined || z0 <= 0) {
-      setStatus(`Target ${quantity}: '${typed.trim()}' is not a positive number`, 'error');
+      setStatus(`Target ${quantity}: enter a positive number`, 'error');
       return;
     }
     // the phase is optional: the line length follows from it (and eps_eff) after the Z0 synthesis
@@ -216,7 +218,7 @@
     if (synthPhase.trim() !== '') {
       phase = parseNumber(synthPhase);
       if (phase === undefined || phase <= 0) {
-        setStatus(`Target phase: '${synthPhase.trim()}' is not a positive number of degrees (leave it empty to keep the length)`, 'error');
+        setStatus('Target phase: enter a positive number of degrees or leave it empty', 'error');
         return;
       }
     }
@@ -225,12 +227,12 @@
       const typedSecond = targetValues[secondQuantity] ?? '';
       second = parseNumber(typedSecond);
       if (second === undefined || second <= 0) {
-        setStatus(`Target ${secondQuantity}: '${typedSecond.trim()}' is not a positive number`, 'error');
+        setStatus(`Target ${secondQuantity}: enter a positive number`, 'error');
         return;
       }
     }
     persist();
-    return run((p) => engine.synthesize(line!.id, p, target, z0, second, phase, (t) => setStatus(t)), 'Synthesis');
+    return run((p, progress) => engine.synthesize(line!.id, p, target, z0, second, phase, progress));
   }
 </script>
 
@@ -260,7 +262,7 @@
     <h1>Transverse</h1>
     <span class="line">{line.name}</span>
     <span class="spacer"></span>
-    <label class="theme">
+    <label class="theme" title="Lengths, losses and field strengths in the results and plots">
       Units
       <select bind:value={units}>
         <option value="metric">Metric</option>
@@ -313,13 +315,13 @@
         {#if result}
           <Results {result} {units} />
         {:else}
-          <p class="hint">Enter the geometry and press Analyze.</p>
+          <p class="hint">No result yet. Press Analyze or Synthesize.</p>
         {/if}
       {:else if tab === 'cross-section'}
         {#if sketch}
           <CrossSection {sketch} />
         {:else}
-          <p class="hint">{current ? 'This line type has no cross-section sketch.' : 'Fix the invalid parameter to see the sketch.'}</p>
+          <p class="hint">{current ? 'This line type has no sketch.' : 'Fix the invalid parameter to see the sketch.'}</p>
         {/if}
       {:else if tab === 'return-current'}
         {@const split = modes[shown]?.split}
@@ -327,7 +329,7 @@
           {@render modeSelector()}
           <ReturnTab {split} generation={generation * 2 + shown} {units} />
         {:else}
-          <p class="hint">Press Analyze to see how the return current splits over the ground conductors.</p>
+          <p class="hint">No result yet. Press Analyze or Synthesize.</p>
         {/if}
       {:else if tab === 'field'}
         {#if result?.summary.has_field}
@@ -344,7 +346,7 @@
             bind:excitation
           />
         {:else}
-          <p class="hint">Press Analyze to see the field.</p>
+          <p class="hint">No result yet. Press Analyze or Synthesize.</p>
         {/if}
       {:else if result}
         {@const mode = modes[shown]}
@@ -368,7 +370,7 @@
           />
         {/if}
       {:else}
-        <p class="hint">Press Analyze to see the loss over frequency.</p>
+        <p class="hint">No result yet. Press Analyze or Synthesize.</p>
       {/if}
       </div>
     </section>
@@ -494,6 +496,7 @@
   .status {
     flex: none;
     padding: 5px 14px;
+    white-space: pre-wrap;
     background: var(--panel);
     border-top: 1px solid var(--border);
     color: var(--muted);

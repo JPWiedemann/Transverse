@@ -17,7 +17,7 @@ const tab = (page: Page, name: string) => page.getByRole('tab', { name, exact: t
 
 async function analyze(page: Page) {
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
-  await expect(status(page)).toContainText('Analysis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
 }
 
 test.beforeEach(async ({ page }) => {
@@ -90,7 +90,7 @@ test('synthesizes the trace width for 35 ohm', async ({ page }) => {
   await page.locator('#p-w').fill('0.5');
   await page.getByLabel('Target Z0').fill('35');
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   const w = Number(await page.locator('#p-w').inputValue());
   expect(Math.abs(w / 0.3605 - 1)).toBeLessThan(3e-3);
 });
@@ -100,19 +100,19 @@ test('synthesis with a phase also sets the line length', async ({ page }) => {
   await page.getByLabel('Target Z0').fill('35');
   // empty phase keeps the length
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   await expect(page.locator('#p-length')).toHaveValue('100');
   // with a phase the length follows: a quarter wavelength, 66.004 / 4 mm for this stack-up at 2.4 GHz
   await page.getByLabel('Target phase').fill('90');
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   const length = Number(await page.locator('#p-length').inputValue());
   expect(Math.abs(length / (66.0036 / 4) - 1)).toBeLessThan(1e-3);
   await expect(page.locator('.card', { hasText: 'Electrical length' })).toContainText('90.00');
   await expect(page.locator('.card', { hasText: 'Wavelength' })).toContainText('66.0');
   // an analysis keeps the length and calculates the phase
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
-  await expect(status(page)).toContainText('Analysis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   await expect(page.locator('.card', { hasText: 'Electrical length' })).toContainText('90.00');
   // a bad phase is reported and nothing runs
   await page.getByLabel('Target phase').fill('abc');
@@ -125,7 +125,7 @@ test('cancel stops a long solve and the page keeps working', async ({ page }) =>
   await page.getByRole('button', { name: 'Analyze', exact: true }).click();
   await expect(status(page)).toContainText(/Refinement|Meshing/, { timeout: 30_000 });
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(status(page)).toContainText('Cancelled');
+  await expect(status(page)).toContainText('Cancelled after');
   await page.locator('#p-tol').fill('0.5');
   await analyze(page);
   await expect(status(page)).toContainText(/Z0 = 34\.98/);
@@ -283,7 +283,7 @@ test('a differential pair shows both modes and is synthesized for Zdiff', async 
   await page.locator('#p-w').fill('0.2');
   await page.locator('#p-s').fill('0.2');
   await analyze(page);
-  await expect(status(page)).toContainText(/Zdiff = 92\.4/);
+  await expect(status(page)).toContainText(/Zdiff = 92\.4\d* Ohm, Zcomm = 28\.5\d* Ohm, \d+ nodes/);
   await expect(page.locator('.card', { hasText: 'Zdiff' })).toContainText('92.4');
   await expect(page.locator('.card', { hasText: 'Zcomm' })).toContainText('28.5');
   await expect(page.locator('.report')).toContainText('Even mode (common)');
@@ -345,7 +345,7 @@ test('a differential pair shows both modes and is synthesized for Zdiff', async 
   await page.getByLabel('Vary').selectOption({ label: 'pair gap d (w fixed)' });
   await page.getByLabel('Target Zdiff').fill('90');
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   await expect(status(page)).toContainText(/Zdiff = (89\.\d|90\.\d)/);
   expect(Number(await page.locator('#p-d').inputValue())).toBeLessThan(0.2);
 
@@ -365,7 +365,7 @@ test('a stripline pair is synthesized by the gap, and by width and gap for Zdiff
   await page.getByLabel('Target Zdiff').fill('100');
   await expect(page.getByLabel('Target Zcomm')).toHaveCount(0);
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 60_000 });
   await expect(status(page)).toContainText(/Zdiff = (99\.[89]|100\.[01])/);
 
   await page.getByLabel('Vary').selectOption({ label: 'w and d (Zdiff + Zcomm)' });
@@ -374,7 +374,7 @@ test('a stripline pair is synthesized by the gap, and by width and gap for Zdiff
   await expect(status(page)).toContainText('Target Zcomm');
   await page.getByLabel('Target Zcomm').fill('33');
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
-  await expect(status(page)).toContainText('Synthesis done', { timeout: 90_000 });
+  await expect(status(page)).toContainText('Done in', { timeout: 90_000 });
   await expect(page.locator('.card', { hasText: 'Zdiff' })).toContainText(/(99\.[89]|100\.[01])/);
   await expect(page.locator('.card', { hasText: 'Zcomm' })).toContainText(/(32\.9|33\.0)/);
   // targets no pair can have are explained

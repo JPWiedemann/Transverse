@@ -64,6 +64,7 @@
 
 <details>
   <summary>Text report</summary>
+  <button class="copy" onclick={() => navigator.clipboard?.writeText(result.summary.report)}>Copy report</button>
   <pre class="report">{result.summary.report}</pre>
 </details>
 
@@ -171,6 +172,9 @@
   }
   summary {
     cursor: pointer;
+  }
+  .copy {
+    margin-top: 8px;
   }
   .report {
     margin: 8px 0 0;

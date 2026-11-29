@@ -36,7 +36,7 @@ export class Engine {
     w.onmessage = (e: MessageEvent<Response>) => this.handle(e.data);
     w.onerror = (e) => {
       this.hasResult = false;
-      this.fail(new Error(e.message || 'the solver worker failed'));
+      this.fail(new Error(e.message || 'worker thread terminated unexpectedly'));
     };
     return w;
   }

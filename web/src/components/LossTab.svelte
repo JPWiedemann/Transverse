@@ -127,7 +127,7 @@
   <button onclick={fit} disabled={!curves} title="keep the frequency range, scale y to the curves in it">Fit</button>
   <button onclick={fullRange} disabled={!curves} title="0 to f max">Full range</button>
 </div>
-<p class="caption">Loss vs frequency ({impedance[0]} = {impedance[1].toFixed(2)} Ω; εr, tan δ constant)</p>
+<p class="caption">Loss vs frequency ({impedance[0]} = {impedance[1].toFixed(2)} Ohm; er, tan d constant)</p>
 
 {#if !canSample}
   <p class="hint">The last calculation was cancelled, so there is no result to plot. Press Analyze again.</p>
@@ -165,7 +165,7 @@
       </g>
     {/snippet}
   </Plot>
-  <p class="readout">{readout || 'Move the cursor over the plot for the losses at that frequency. Wheel zooms, drag pans, double click shows the full range.'}</p>
+  <p class="readout">{readout || 'Move the cursor over the plot for the losses at that frequency.'}</p>
 {/if}
 
 <style>

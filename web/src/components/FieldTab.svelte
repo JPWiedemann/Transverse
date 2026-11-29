@@ -354,7 +354,7 @@
   });
 
   const readout = $derived.by(() => {
-    if (!hover) return 'Move the cursor over the plot for the values there. Wheel zooms, drag pans, double click shows the signal region.';
+    if (!hover) return 'Wheel: zoom   drag: pan   double-click: reset';
     let s = `x = ${formatSig(hover[0] / uf, 5)} ${lengthUnit[0]}   y = ${formatSig(hover[1] / uf, 5)} ${lengthUnit[0]}`;
     if (probe?.in_conductor) s += '   (conductor)';
     else if (probe) {
@@ -367,7 +367,7 @@
     return s;
   });
 
-  const title = $derived(`${LABELS[mode]}  -  ${info ? info.drive.replace('Ohm', 'Ω') : '…'}`);
+  const title = $derived(`${LABELS[mode]}  -  ${info ? info.drive : '…'}`);
   /** the shortest edge of a triangle mesh is far below the size of the view: its own unit */
   const minUnit = $derived(autoLengthUnit(units, accuracy?.dmin_actual ?? 1));
   const meshInfo = $derived(
