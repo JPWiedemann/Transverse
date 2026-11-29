@@ -1,5 +1,20 @@
+/* The interface font of the desktop app, from its sources. */
+@font-face {
+  font-family: 'Inter';
+  font-weight: 400;
+  font-display: swap;
+  src: url('../../crates/transverse-gui/assets/fonts/Inter-Regular.ttf') format('truetype');
+}
+@font-face {
+  font-family: 'Inter';
+  font-weight: 600 700;
+  font-display: swap;
+  src: url('../../crates/transverse-gui/assets/fonts/Inter-SemiBold.ttf') format('truetype');
+}
+
 :root {
   color-scheme: light;
+  --font: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --bg: #f6f7f9;
   --panel: #ffffff;
   --border: #d5d9e0;
@@ -83,11 +98,17 @@
   box-sizing: border-box;
 }
 
+/* The widgets look like those of the desktop app (`crates/transverse-gui/src/theme.rs`). */
+:root {
+  --button: color-mix(in srgb, var(--panel), var(--border) 35%);
+  --hover: color-mix(in srgb, var(--panel), var(--accent) 12%);
+}
+
 body {
   margin: 0;
   background: var(--bg);
   color: var(--text);
-  font: 14px/1.4 system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+  font: 13.5px/1.4 var(--font);
 }
 
 button,
@@ -97,44 +118,128 @@ select {
   color: inherit;
 }
 
-button {
+button,
+select,
+input[type='text'],
+input[type='number'] {
+  height: 26px;
   border: 1px solid var(--border);
-  background: var(--panel);
   border-radius: 6px;
-  padding: 5px 12px;
+  min-width: 0;
+}
+
+button {
+  background: var(--button);
+  padding: 0 10px;
   cursor: pointer;
 }
 
-button.primary {
+/* a filled box with a small triangle; the arrow takes the colour of the muted text of both themes */
+select {
+  appearance: none;
+  background: var(--button)
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%237d879a'/%3E%3C/svg%3E")
+    no-repeat right 8px center;
+  padding: 0 24px 0 9px;
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+
+option {
+  background: var(--panel);
+  color: var(--text);
+}
+
+button:enabled:hover,
+select:enabled:hover,
+input:enabled:hover {
+  border-color: var(--accent);
+}
+
+button:enabled:hover,
+select:enabled:hover {
+  background-color: var(--hover);
+}
+
+button.primary,
+button.primary:enabled:hover {
   background: var(--accent);
   border-color: var(--accent);
   color: var(--accent-text);
+  font-weight: 600;
 }
 
-button:disabled {
+button:disabled,
+select:disabled,
+input:disabled {
   opacity: 0.5;
   cursor: default;
 }
 
 input[type='text'],
-select {
+input[type='number'] {
   background: var(--field);
-  border: 1px solid var(--border);
-  border-radius: 5px;
-  padding: 4px 6px;
-  min-width: 0;
+  padding: 0 8px;
 }
 
-input[type='text']:disabled,
-select:disabled {
-  opacity: 0.5;
+input[type='checkbox'] {
+  appearance: none;
+  flex: none;
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--button);
+  display: grid;
+  place-content: center;
+  cursor: pointer;
+}
+
+input[type='checkbox']:checked::before {
+  content: '';
+  width: 5px;
+  height: 9px;
+  border: solid var(--text);
+  border-width: 0 1.5px 1.5px 0;
+  transform: translateY(-1px) rotate(45deg);
 }
 
 input.invalid {
   border-color: var(--danger);
+  color: var(--danger);
 }
 
 :focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: 1px;
+}
+
+/* a raised surface: a group of the form, a card or a table */
+.surface {
+  background: var(--panel);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 10px 12px;
+}
+
+/* label, entry and unit, in the same columns in every card of the side panel */
+.form-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 112px 72px;
+  gap: 6px 8px;
+  align-items: center;
+}
+
+.form-grid > input,
+.form-grid > select {
+  width: 100%;
+}
+
+.form-grid > .wide {
+  grid-column: span 2;
+}
+
+.fixed-unit {
+  color: var(--muted);
 }

@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
+  import Actions from './components/Actions.svelte';
   import CrossSection from './components/CrossSection.svelte';
   import FieldTab from './components/FieldTab.svelte';
   import LossTab from './components/LossTab.svelte';
@@ -54,6 +55,8 @@
   let status = $state('Ready');
   let statusKind = $state<'info' | 'error' | 'ok'>('info');
   let invalidKey = $state<string | null>(null);
+  /** the groups of the form that are folded away */
+  let collapsed = $state<string[]>([...settings.collapsed]);
   let result = $state<AnalysisResult | undefined>();
 
   const controls = $derived(F.controlSet(defaults, form));
@@ -103,6 +106,7 @@
   $effect(() => {
     applyTheme(theme);
     settings.theme = theme;
+    settings.collapsed = $state.snapshot(collapsed);
     settings.units = units;
     settings.lossFmaxText = lossFmaxText;
     settings.lossFmaxUnit = lossFmaxUnit;
@@ -133,6 +137,11 @@
     saveSettings(settings);
   }
 
+  function toggleGroup(name: string, open: boolean) {
+    if (open !== collapsed.includes(name)) return;
+    collapsed = open ? collapsed.filter((g) => g !== name) : [...collapsed, name];
+  }
+
   function edit(next: F.FormState) {
     form = next;
     invalidKey = null;
@@ -156,7 +165,11 @@
     try {
       return F.toParams(specs, defaults, form, wavelength);
     } catch (e) {
-      if (e instanceof F.FormError) invalidKey = e.key;
+      if (e instanceof F.FormError) {
+        invalidKey = e.key;
+        const group = specs.find((s) => s.key === e.key)?.group;
+        if (group) toggleGroup(group, true);
+      }
       setStatus(e instanceof Error ? e.message : String(e), 'error');
       return undefined;
     }
@@ -264,36 +277,31 @@
     </label>
   </header>
 
-  <div class="actions">
-    <button class="primary" disabled={busy} onclick={analyze}>Analyze</button>
-    <span class="sep"></span>
-    <label>Synthesize
-      <select value={target} disabled={busy} onchange={(e) => { synthTarget = e.currentTarget.value; persist(); }}>
-        {#each targets as t (t.id)}
-          <option value={t.id}>{t.label}</option>
-        {/each}
-      </select>
-    </label>
-    <label>for {quantity} =
-      <input type="text" inputmode="decimal" class="value" aria-label="Target {quantity}" bind:value={targetValues[quantity]} disabled={busy} onchange={persist} /> Ω
-    </label>
-    {#if secondQuantity}
-      <label>{secondQuantity} =
-        <input type="text" inputmode="decimal" class="value" aria-label="Target {secondQuantity}" bind:value={targetValues[secondQuantity]} disabled={busy} onchange={persist} /> Ω
-      </label>
-    {/if}
-    <label title="electrical length at the analysis frequency; the line length is set from it. Empty keeps the line length.">phase =
-      <input type="text" inputmode="decimal" class="value" aria-label="Target phase" placeholder="keep length" bind:value={synthPhase} disabled={busy} onchange={persist} /> °
-    </label>
-    <button disabled={busy} onclick={synthesize}>Synthesize</button>
-    <span class="sep"></span>
-    <button disabled={!busy} onclick={() => engine.cancel()}>Cancel</button>
-  </div>
-
   <div class="layout">
-    <section class="form" aria-label="Parameters">
-      <ParamForm {specs} {form} {controls} presets={line.presets} onPreset={(p) => edit(F.applyPreset(form, p))} {invalidKey} {onText} {onUnit} {onFlag} {onChoice} />
-    </section>
+    <aside class="side">
+      <section class="form" aria-label="Parameters">
+        <ParamForm {specs} {form} {controls} presets={line.presets} onPreset={(p) => edit(F.applyPreset(form, p))} {invalidKey} {collapsed} onToggle={toggleGroup} {onText} {onUnit} {onFlag} {onChoice} />
+      </section>
+      <div class="pinned">
+        <Actions
+          {targets}
+          {target}
+          {quantity}
+          {secondQuantity}
+          bind:values={targetValues}
+          bind:phase={synthPhase}
+          {busy}
+          onTarget={(id) => {
+            synthTarget = id;
+            persist();
+          }}
+          onChange={persist}
+          onAnalyze={analyze}
+          onSynthesize={synthesize}
+          onCancel={() => engine.cancel()}
+        />
+      </div>
+    </aside>
     <section class="output" aria-label="Results">
       <div class="tabs" role="tablist" aria-label="Views">
         {#each tabs as [id, label]}
@@ -376,14 +384,15 @@
 <style>
   header {
     display: flex;
-    align-items: baseline;
-    gap: 12px;
-    padding: 8px 16px;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+    padding: 8px 14px;
     border-bottom: 1px solid var(--border);
     background: var(--panel);
   }
   h1 {
-    margin: 0;
+    margin: 0 6px 0 0;
     font-size: 18px;
   }
   .line {
@@ -395,30 +404,15 @@
   .theme {
     color: var(--muted);
     display: flex;
-    gap: 6px;
-    align-items: center;
-  }
-  .actions {
-    display: flex;
-    flex-wrap: wrap;
     gap: 8px;
     align-items: center;
-    padding: 8px 16px;
-    border-bottom: 1px solid var(--border);
   }
-  .actions label {
-    display: flex;
-    gap: 6px;
-    align-items: center;
+  .theme + .theme {
+    margin-left: 14px;
   }
-  .sep {
-    width: 1px;
-    align-self: stretch;
-    background: var(--border);
-    margin: 0 4px;
-  }
-  .value {
-    width: 5rem;
+  .theme select {
+    width: 88px;
+    color: var(--text);
   }
   .app {
     display: flex;
@@ -429,20 +423,34 @@
     flex: 1;
     min-height: 0;
     display: grid;
-    grid-template-columns: minmax(22rem, 30rem) 1fr;
-    gap: 16px;
-    padding: 16px;
+    grid-template-columns: 430px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+  }
+  /* the form scrolls, the card with the actions stays in view below it */
+  .side {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+    border-right: 1px solid var(--border);
+    padding: 10px 4px 0 10px;
   }
   .form {
+    flex: 1;
     overflow-y: auto;
     min-height: 0;
-    padding-right: 4px;
+    padding-right: 6px;
+    scrollbar-width: thin;
+    border-bottom: 1px solid var(--border);
+  }
+  .pinned {
+    padding: 6px 6px 8px 0;
   }
   .output {
     min-width: 0;
     min-height: 0;
     display: flex;
     flex-direction: column;
+    padding: 8px 14px;
   }
   /* the plots take the height that is left */
   .tabbody {
@@ -454,14 +462,30 @@
   }
   .tabs {
     display: flex;
-    gap: 4px;
-    margin-bottom: 12px;
+    flex-wrap: wrap;
+    column-gap: 22px;
+    border-bottom: 1px solid var(--border);
+    margin-bottom: 8px;
+    padding-bottom: 4px;
   }
   .tab {
-    border-radius: 6px 6px 0 0;
+    height: 30px;
+    padding: 0;
+    border: none;
+    border-bottom: 2px solid transparent;
+    border-radius: 0;
+    background: none;
+    color: var(--muted);
   }
-  .tab.active {
-    border-bottom: 2px solid var(--accent);
+  .tab:enabled:hover {
+    background: none;
+    border-color: transparent;
+    border-bottom-color: var(--border);
+  }
+  .tab.active,
+  .tab.active:enabled:hover {
+    border-bottom-color: var(--accent);
+    color: var(--text);
     font-weight: 600;
   }
   .hint {
@@ -469,18 +493,16 @@
   }
   .status {
     flex: none;
-    padding: 6px 16px;
+    padding: 5px 14px;
     background: var(--panel);
     border-top: 1px solid var(--border);
+    color: var(--muted);
     display: flex;
     gap: 8px;
     align-items: center;
   }
   .status.error {
     color: var(--danger);
-  }
-  .status.ok {
-    color: var(--ok);
   }
   .spinner {
     width: 12px;
@@ -504,10 +526,23 @@
       min-height: 100dvh;
     }
     .layout {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: auto;
+    }
+    .side {
+      border-right: none;
+      padding: 10px 10px 0;
     }
     .form {
       overflow: visible;
+      padding-right: 0;
+    }
+    .pinned {
+      position: sticky;
+      bottom: 0;
+      z-index: 1;
+      background: var(--bg);
+      padding-right: 0;
     }
   }
 </style>

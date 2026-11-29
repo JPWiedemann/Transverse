@@ -607,8 +607,8 @@
   }
   .readout {
     margin: 8px 0 0;
-    font-family: var(--mono);
-    font-size: 12.5px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
     min-height: 2.8em;
     white-space: pre-wrap;
   }

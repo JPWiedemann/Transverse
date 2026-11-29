@@ -154,6 +154,27 @@ test('remembers the form, unit and theme after a reload, but not the tab', async
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark');
 });
 
+test('the actions stay below the form, and folded groups are remembered', async ({ page }) => {
+  const form = (await page.getByRole('region', { name: 'Parameters' }).boundingBox())!;
+  const button = page.getByRole('button', { name: 'Analyze', exact: true });
+  expect((await button.boundingBox())!.y).toBeGreaterThanOrEqual(form.y + form.height);
+  await expect(button).toBeInViewport();
+
+  const geometry = page.getByText('Geometry', { exact: true });
+  await geometry.click();
+  await expect(page.locator('#p-w')).toBeHidden();
+  await page.reload();
+  await expect(button).toBeVisible({ timeout: 30_000 });
+  await expect(page.locator('#p-w')).toBeHidden();
+  // a bad value in a folded group opens it
+  await geometry.click();
+  await page.locator('#p-w').fill('abc');
+  await geometry.click();
+  await expect(page.locator('#p-w')).toBeHidden();
+  await button.click();
+  await expect(page.locator('#p-w')).toBeVisible();
+});
+
 test('fields that do not apply are hidden', async ({ page }) => {
   await expect(page.locator('#p-dmin')).toHaveCount(0);
   await page.getByLabel('Mode', { exact: true }).selectOption({ label: 'Manual' });
@@ -169,7 +190,7 @@ test('fields that do not apply are hidden', async ({ page }) => {
   await analyze(page);
   await expect(page.locator('.report')).toContainText('stripline');
   // the gap cannot be synthesised without a coplanar ground
-  await expect(page.getByLabel('Synthesize', { exact: false }).first().locator('option')).toHaveText(['w']);
+  await expect(page.getByLabel('Vary').locator('option')).toHaveText(['w']);
   await page.getByLabel('Coplanar ground').check();
   await expect(page.locator('#p-s')).toHaveValue('abc');
 
@@ -321,7 +342,7 @@ test('a differential pair shows both modes and is synthesized for Zdiff', async 
   await expect(field).toBeVisible();
 
   // the target is the differential impedance, and the pair gap can be varied
-  await page.getByLabel('Synthesize').selectOption({ label: 'pair gap d (w fixed)' });
+  await page.getByLabel('Vary').selectOption({ label: 'pair gap d (w fixed)' });
   await page.getByLabel('Target Zdiff').fill('90');
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
   await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
@@ -340,14 +361,14 @@ test('a stripline pair is synthesized by the gap, and by width and gap for Zdiff
   await page.getByLabel('Coplanar ground').uncheck();
   await page.locator('#p-w').fill('0.15');
   // the pair gap can be varied without a coplanar ground
-  await page.getByLabel('Synthesize').selectOption({ label: 'pair gap d (w fixed)' });
+  await page.getByLabel('Vary').selectOption({ label: 'pair gap d (w fixed)' });
   await page.getByLabel('Target Zdiff').fill('100');
   await expect(page.getByLabel('Target Zcomm')).toHaveCount(0);
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
   await expect(status(page)).toContainText('Synthesis done', { timeout: 60_000 });
   await expect(status(page)).toContainText(/Zdiff = (99\.[89]|100\.[01])/);
 
-  await page.getByLabel('Synthesize').selectOption({ label: 'w and d (Zdiff + Zcomm)' });
+  await page.getByLabel('Vary').selectOption({ label: 'w and d (Zdiff + Zcomm)' });
   await page.getByLabel('Target Zcomm').fill('abc');
   await page.getByRole('button', { name: 'Synthesize', exact: true }).click();
   await expect(status(page)).toContainText('Target Zcomm');
@@ -397,7 +418,7 @@ test('Z0 and Zdiff have target values of their own, also after a reload', async 
   await signals.selectOption({ label: 'Differential pair' });
   await expect(page.getByLabel('Target Zdiff')).toHaveValue('93');
   // every search of a pair that solves for Zdiff shows that one value
-  await page.getByLabel('Synthesize').selectOption({ label: 'w and d (Zdiff + Zcomm)' });
+  await page.getByLabel('Vary').selectOption({ label: 'w and d (Zdiff + Zcomm)' });
   await expect(page.getByLabel('Target Zdiff')).toHaveValue('93');
   await expect(page.getByLabel('Target Zcomm')).toHaveValue('30');
   await page.reload();

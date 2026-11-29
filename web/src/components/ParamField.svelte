@@ -25,21 +25,19 @@
     <span>{spec.label}</span>
   </label>
 {:else}
-  <label class="label" for={id}>{spec.label}</label>
+  <label for={id}>{spec.label}</label>
   {#if state.kind === 'choice'}
-    <select {id} value={state.index} onchange={(e) => onChoice(Number(e.currentTarget.value))}>
+    <select {id} class="wide" value={state.index} onchange={(e) => onChoice(Number(e.currentTarget.value))}>
       {#each choices as c, i}
         <option value={i}>{c}</option>
       {/each}
     </select>
-    <span></span>
   {:else}
     <input
       {id}
       type="text"
       inputmode="decimal"
       class:invalid
-     
       value={state.text}
       oninput={(e) => onText(e.currentTarget.value)}
     />
@@ -50,23 +48,17 @@
         {/each}
       </select>
     {:else}
-      <span class="unit">{state.unit || defaultUnit(spec)}</span>
+      <span class="fixed-unit">{state.unit || defaultUnit(spec)}</span>
     {/if}
   {/if}
 {/if}
 
 <style>
-  .label {
-    color: var(--text);
-  }
   .flag {
     grid-column: 1 / -1;
+    min-height: 26px;
     display: flex;
-    gap: 6px;
+    gap: 8px;
     align-items: center;
-  }
-  .unit {
-    color: var(--muted);
-    padding: 0 6px;
   }
 </style>
