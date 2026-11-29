@@ -30,6 +30,8 @@ export interface Settings {
   showEq: boolean;
   showMesh: boolean;
   dbRange: number;
+  /** the groups of the form that are folded away */
+  collapsed: string[];
   lines: Record<string, LineSettings>;
 }
 
@@ -51,6 +53,7 @@ export function loadSettings(): Settings {
         showEq: typeof s.showEq === 'boolean' ? s.showEq : true,
         showMesh: typeof s.showMesh === 'boolean' ? s.showMesh : false,
         dbRange: typeof s.dbRange === 'number' && s.dbRange >= 5 && s.dbRange <= 200 ? s.dbRange : 40,
+        collapsed: Array.isArray(s.collapsed) ? s.collapsed.filter((g) => typeof g === 'string') : [],
         lines: typeof s.lines === 'object' && s.lines !== null ? migrateLines(s.lines) : {},
       };
     }
@@ -93,7 +96,7 @@ export function migrateLines(lines: Record<string, LineSettings>): Record<string
 }
 
 function defaults(): Settings {
-  return { theme: 'system', units: 'metric', lossFmaxText: '20', lossFmaxUnit: 'GHz', fieldMode: 'e_db_lines', showEq: true, showMesh: false, dbRange: 40, lines: {} };
+  return { theme: 'system', units: 'metric', lossFmaxText: '20', lossFmaxUnit: 'GHz', fieldMode: 'e_db_lines', showEq: true, showMesh: false, dbRange: 40, collapsed: [], lines: {} };
 }
 
 export function saveSettings(s: Settings): void {

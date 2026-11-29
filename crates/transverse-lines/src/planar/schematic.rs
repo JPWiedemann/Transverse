@@ -208,9 +208,15 @@ pub fn schematic(f: &SchematicFlags) -> Schematic {
     line(&mut it, x0 - 6.0, y2, x0, y2, Muted, false, false);
     text(&mut it, x0 - 8.0, y2, "y=0", Anchor::Right, false, Muted);
 
-    // legend
+    // legend: only what the drawing uses
     let ly = 316.0;
-    for (i, (col, txt)) in [
+    let used = |col: SchemColor| {
+        it.iter().any(|i| match i {
+            SchemItem::Rect { fill, .. } | SchemItem::Polygon { fill, .. } => *fill == col,
+            _ => false,
+        })
+    };
+    let entries: Vec<(SchemColor, &str)> = [
         (UpperDielectric, "upper dielectric"),
         (LowerDielectric, "lower dielectric"),
         (CustomGap, "custom gap material"),
@@ -218,9 +224,12 @@ pub fn schematic(f: &SchematicFlags) -> Schematic {
         (Signal, "signal conductor"),
     ]
     .into_iter()
-    .enumerate()
-    {
-        let lx = 16.0 + i as f64 * 138.0;
+    .filter(|(col, _)| used(*col))
+    .collect();
+    // centred: five entries fill the width
+    let left = 16.0 + (5 - entries.len()) as f64 * 69.0;
+    for (i, (col, txt)) in entries.into_iter().enumerate() {
+        let lx = left + i as f64 * 138.0;
         rect(&mut it, lx, ly - 6.0, lx + 14.0, ly + 6.0, col, Some(Muted));
         text(&mut it, lx + 20.0, ly, txt, Anchor::Left, false, Text);
     }
@@ -271,8 +280,19 @@ mod tests {
     }
 
     #[test]
+    fn legend_lists_only_the_materials_in_the_drawing() {
+        let has = |f: SchematicFlags, name: &str| {
+            count(&schematic(&f), |i| matches!(i, SchemItem::Text { text, .. } if text == name)) > 0
+        };
+        for (mode, custom) in [(GapMode::Upper, false), (GapMode::Lower, false), (GapMode::Custom, true)] {
+            assert_eq!(has(flags(true, true, true, true, mode), "custom gap material"), custom, "{mode:?}");
+        }
+        assert!(has(flags(true, true, true, true, GapMode::Upper), "signal conductor"));
+    }
+
+    #[test]
     fn legend_names_the_conductors_and_the_signal() {
-        let s = schematic(&flags(true, true, true, true, GapMode::Upper));
+        let s = schematic(&flags(true, true, true, true, GapMode::Custom));
         let legend: Vec<(&str, f64)> = s
             .items
             .iter()

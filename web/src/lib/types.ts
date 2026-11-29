@@ -127,11 +127,42 @@ export interface PairResult {
   coupling: number;
 }
 
+/** One quantity of the result sheet (serde output of `ResultRow`). */
+export interface ResultRow {
+  label: string;
+  unit: string;
+  /** one value per column */
+  cells: string[];
+  /** the same values in the imperial unit, where that differs */
+  imperial: { unit: string; cells: string[] } | null;
+  /** nesting level for display */
+  indent: number;
+}
+
+export interface ResultTable {
+  title: string;
+  /** headings of the value columns; empty if the single column needs none */
+  columns: string[];
+  rows: ResultRow[];
+  notes: string[];
+}
+
+export interface ResultSheet {
+  title: string;
+  description: string[];
+  /** the headline values, each a row with one cell */
+  cards: ResultRow[];
+  warnings: string[];
+  tables: ResultTable[];
+}
+
 export interface Summary {
   /** one mode, or the odd and the even mode of a pair (values per trace) */
   modes: ModeResult[];
   pair: PairResult | null;
   report: string;
+  /** the same results as cards and tables */
+  sheet: ResultSheet;
   accuracy: Accuracy | null;
   has_field: boolean;
 }

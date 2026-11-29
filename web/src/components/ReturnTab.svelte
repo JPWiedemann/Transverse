@@ -36,6 +36,7 @@
   const readout = $derived(hoverX === undefined ? '' : readoutText(split, hoverX, unit[0], uf));
 </script>
 
+<div class="surface split-card">
 <table class="split">
   <thead>
     <tr><th>Ground conductor</th><th>E-field share</th><th>Return current (HF)</th></tr>
@@ -50,6 +51,7 @@
     {/each}
   </tbody>
 </table>
+</div>
 <p class="info">{split.info}</p>
 
 <div class="bar">
@@ -105,36 +107,36 @@
 <p class="readout">{readout || 'Move the cursor over the plot for the current density of every curve at that x.'}</p>
 
 <style>
-  .split {
+  .split-card {
     align-self: flex-start;
-    border-collapse: collapse;
-    background: var(--panel);
-    border: 1px solid var(--border);
-    border-radius: 8px;
-    overflow: hidden;
+    max-width: 100%;
+    overflow-x: auto;
+    padding: 6px 12px;
     margin-bottom: 6px;
+  }
+  .split {
+    border-collapse: collapse;
   }
   th,
   td {
-    padding: 3px 12px 3px 8px;
+    padding: 2px 14px 2px 8px;
     text-align: left;
   }
   th {
-    color: var(--muted);
+    font-size: 14.5px;
     font-weight: 600;
-    border-bottom: 1px solid var(--border);
   }
-  tbody tr:nth-child(even) {
-    background: color-mix(in srgb, var(--border) 25%, transparent);
+  tbody tr:nth-child(odd) {
+    background: color-mix(in srgb, var(--border) 28%, transparent);
   }
   .num {
-    font-family: var(--mono);
-    text-align: right;
+    font-variant-numeric: tabular-nums;
     white-space: nowrap;
   }
   .info {
     margin: 4px 0 8px;
     color: var(--muted);
+    font-size: 11.5px;
     white-space: pre-wrap;
   }
   .bar {
@@ -149,7 +151,7 @@
   }
   .line {
     fill: none;
-    stroke-width: 1.4;
+    stroke-width: 2;
     stroke-linejoin: round;
   }
   .dashed {
@@ -183,8 +185,8 @@
   }
   .readout {
     margin: 8px 0 0;
-    font-family: var(--mono);
-    font-size: 12.5px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
     min-height: 2.8em;
     white-space: pre-wrap;
   }

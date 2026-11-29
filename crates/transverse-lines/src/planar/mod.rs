@@ -30,6 +30,7 @@ mod params;
 mod report;
 mod schematic;
 mod section;
+mod sheet;
 mod stackup;
 mod structure;
 mod synthesis;

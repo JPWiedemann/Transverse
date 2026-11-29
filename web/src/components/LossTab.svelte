@@ -127,7 +127,7 @@
   <button onclick={fit} disabled={!curves} title="keep the frequency range, scale y to the curves in it">Fit</button>
   <button onclick={fullRange} disabled={!curves} title="0 to f max">Full range</button>
 </div>
-<p class="caption">Loss vs frequency ({impedance[0]} = {impedance[1].toFixed(2)} Ω; εr, tan δ constant)</p>
+<p class="caption">Loss vs frequency ({impedance[0]} = {impedance[1].toFixed(2)} Ohm; er, tan d constant)</p>
 
 {#if !canSample}
   <p class="hint">The last calculation was cancelled, so there is no result to plot. Press Analyze again.</p>
@@ -156,16 +156,16 @@
       {/if}
     {/snippet}
     {#snippet overlay(geo)}
-      <g transform="translate({geo.left + geo.iw - 120} {geo.top + 8})" class="legend">
+      <g transform="translate({geo.left + 8} {geo.top + 8})" class="legend">
         <rect width="112" height="58" rx="3" />
-        {#each [['Conductor', 'conductor', 1.6], ['Dielectric', 'dielectric', 1.6], ['Total', 'total', 2.4]] as [name, cls, w], i}
+        {#each [['Conductor', 'conductor', 2], ['Dielectric', 'dielectric', 2], ['Total', 'total', 2.6]] as [name, cls, w], i}
           <line x1="8" x2="34" y1={14 + i * 17} y2={14 + i * 17} class="line {cls}" style:stroke-width={w} />
           <text x="42" y={14 + i * 17} dominant-baseline="central">{name}</text>
         {/each}
       </g>
     {/snippet}
   </Plot>
-  <p class="readout">{readout || 'Move the cursor over the plot for the losses at that frequency. Wheel zooms, drag pans, double click shows the full range.'}</p>
+  <p class="readout">{readout || 'Move the cursor over the plot for the losses at that frequency.'}</p>
 {/if}
 
 <style>
@@ -196,7 +196,7 @@
   }
   .line {
     fill: none;
-    stroke-width: 1.6;
+    stroke-width: 2;
     stroke-linejoin: round;
   }
   .conductor {
@@ -207,7 +207,7 @@
   }
   .total {
     stroke: var(--text);
-    stroke-width: 2.4;
+    stroke-width: 2.6;
   }
   .setf {
     stroke: var(--muted);
@@ -229,8 +229,8 @@
   }
   .readout {
     margin: 8px 0 0;
-    font-family: var(--mono);
-    font-size: 12.5px;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
     min-height: 2.8em;
     white-space: pre-wrap;
   }

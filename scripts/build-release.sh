@@ -40,6 +40,8 @@ package_dir() { # <name> <target dir> <exe suffix>
     mkdir -p "$dist/$name"
     cp "$tdir/transverse-gui$suffix" "$tdir/transverse$suffix" "$dist/$name/"
     cp packaging/README.txt LICENSE "$notices" "$dist/$name/"
+    # the bundled font is not a crate, so cargo-about does not list it
+    cp crates/transverse-gui/assets/fonts/Inter-LICENSE.txt "$dist/$name/"
 }
 
 build_linux() {

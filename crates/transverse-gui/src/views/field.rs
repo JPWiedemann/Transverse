@@ -352,7 +352,10 @@ impl FieldView {
             }
             _ => title.push('\u{a0}'),
         }
-        ui.add(egui::Label::new(title).truncate());
+        // not truncated: that would cut the title to its first line
+        ui.add(egui::Label::new(title).extend());
+        // the title of the colour bar stands above the plot frame
+        ui.add_space(14.0);
 
         // ---- plot
         let avail = ui.available_size();

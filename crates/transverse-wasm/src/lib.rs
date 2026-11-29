@@ -137,6 +137,7 @@ struct Summary<'a> {
     modes: &'a [ModeResult],
     pair: &'a Option<PairResult>,
     report: &'a str,
+    sheet: &'a transverse_lines::results::ResultSheet,
     accuracy: &'a Option<transverse_core::quasistatic::Accuracy>,
     has_field: bool,
 }
@@ -215,6 +216,7 @@ impl AnalysisHandle {
             modes: &self.analysis.modes,
             pair: &self.analysis.pair,
             report: &self.analysis.report,
+            sheet: &self.analysis.sheet,
             accuracy: &self.analysis.accuracy,
             has_field: self.analysis.field.is_some(),
         })

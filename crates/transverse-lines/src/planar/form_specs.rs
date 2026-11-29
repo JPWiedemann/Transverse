@@ -62,7 +62,7 @@ const fn num(default: f64, unit: &'static str) -> ParamKind {
     ParamKind::Number { default, unit, scale: 1.0 }
 }
 
-const SIGNAL_CHOICES: &[&str] = &["Single", "Differential pair (edge-coupled)"];
+const SIGNAL_CHOICES: &[&str] = &["Single", "Differential pair"];
 const GAP_CHOICES: &[&str] = &["upper (or air)", "lower", "custom"];
 const ETCH_CHOICES: &[&str] = &["Rectangular", "Etch factor", "Width difference"];
 const WIDE_CHOICES: &[&str] = &["bottom", "top"];
