@@ -4,6 +4,7 @@ use transverse_core::units::format_g;
 use transverse_core::{Ctl, TvError, TvResult, guided_wavelength_mm, length_for_phase_mm, phase_deg};
 
 use super::form_specs::{PRESETS, SPECS, SYNTH};
+use super::sheet::sheet;
 use super::{
     DEFAULT_RTOL, EtchMode, GapMode, GroundCat, MeshMode, ModeKind, ModeValues, PlanarFemAnalysis,
     PlanarParams, SchematicFlags, Shares, Signals, Split, SynthVar, WideSide, analysis_from_fem,
@@ -314,7 +315,9 @@ fn to_analysis(title: &str, p: &PlanarParams, a: PlanarFemAnalysis) -> TvResult<
         z_comm,
         coupling,
     });
+    let sheet = sheet(title, p, &a, &modes);
     Ok(Analysis {
+        sheet,
         modes,
         pair,
         report: report_fem(title, p, &a),

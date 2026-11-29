@@ -303,7 +303,7 @@
       <div class="tabbody">
       {#if tab === 'results'}
         {#if result}
-          <Results {result} />
+          <Results {result} {units} />
         {:else}
           <p class="hint">Enter the geometry and press Analyze.</p>
         {/if}

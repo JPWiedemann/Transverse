@@ -42,6 +42,12 @@ test('analyzes the default stack-up', async ({ page }) => {
   await expect(status(page)).toContainText(/Z0 = 34\.98/);
   await expect(page.locator('.card', { hasText: 'Z0' }).first()).toContainText('34.98');
   await expect(page.locator('.report')).toContainText('Ground split');
+  await expect(page.locator('.sheet-table', { hasText: 'Ground split' })).toContainText('Ground plane 1');
+  await expect(page.locator('.sheet-table', { hasText: 'At 1 GHz' })).toContainText('dB/mm');
+  // the tables follow the unit system
+  await page.getByLabel('Units').selectOption('imperial');
+  await expect(page.locator('.sheet-table', { hasText: 'At 1 GHz' })).toContainText('dB/in');
+  await page.getByLabel('Units').selectOption('metric');
   expect(errors).toEqual([]);
 });
 
@@ -252,7 +258,7 @@ test('the field views draw the triangle mesh', async ({ page }) => {
 
 test('a differential pair shows both modes and is synthesized for Zdiff', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.locator('#p-signals').selectOption({ label: 'Differential pair (edge-coupled)' });
+  await page.locator('#p-signals').selectOption({ label: 'Differential pair' });
   await page.locator('#p-w').fill('0.2');
   await page.locator('#p-s').fill('0.2');
   await analyze(page);
@@ -330,7 +336,7 @@ test('a differential pair shows both modes and is synthesized for Zdiff', async 
 
 test('a stripline pair is synthesized by the gap, and by width and gap for Zdiff and Zcomm', async ({ page }) => {
   const errors = watchErrors(page);
-  await page.locator('#p-signals').selectOption({ label: 'Differential pair (edge-coupled)' });
+  await page.locator('#p-signals').selectOption({ label: 'Differential pair' });
   await page.getByLabel('Coplanar ground').uncheck();
   await page.locator('#p-w').fill('0.15');
   // the pair gap can be varied without a coplanar ground
@@ -362,7 +368,7 @@ test('a stripline pair is synthesized by the gap, and by width and gap for Zdiff
 
 
 test('a change made while the field image is still rendering is not lost', async ({ page }) => {
-  await page.locator('#p-signals').selectOption({ label: 'Differential pair (edge-coupled)' });
+  await page.locator('#p-signals').selectOption({ label: 'Differential pair' });
   await analyze(page);
   await tab(page, 'Field').click();
   await expect(page.locator('.bar')).toContainText('dBV/m', { timeout: 20_000 });
@@ -382,13 +388,13 @@ test('Z0 and Zdiff have target values of their own, also after a reload', async 
   const signals = page.locator('#p-signals');
   await page.getByLabel('Target Z0').fill('47');
   await page.getByLabel('Target Z0').blur();
-  await signals.selectOption({ label: 'Differential pair (edge-coupled)' });
+  await signals.selectOption({ label: 'Differential pair' });
   await expect(page.getByLabel('Target Zdiff')).toHaveValue('100');
   await page.getByLabel('Target Zdiff').fill('93');
   await page.getByLabel('Target Zdiff').blur();
   await signals.selectOption({ label: 'Single' });
   await expect(page.getByLabel('Target Z0')).toHaveValue('47');
-  await signals.selectOption({ label: 'Differential pair (edge-coupled)' });
+  await signals.selectOption({ label: 'Differential pair' });
   await expect(page.getByLabel('Target Zdiff')).toHaveValue('93');
   // every search of a pair that solves for Zdiff shows that one value
   await page.getByLabel('Synthesize').selectOption({ label: 'w and d (Zdiff + Zcomm)' });

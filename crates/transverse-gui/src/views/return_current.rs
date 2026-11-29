@@ -1,6 +1,6 @@
 //! Return-current tab: share table, explanation and current density along the ground conductors.
 
-use eframe::egui::{self, Align2, Color32, RichText, Stroke, vec2};
+use eframe::egui::{self, Align2, Color32, Stroke, vec2};
 use egui_plot::{
     Line, LineStyle, Plot, PlotBounds, PlotPoint, PlotPoints, Polygon, Text, VLine, uniform_grid_spacer,
 };
@@ -9,10 +9,7 @@ use transverse_lines::model::{Bounds, CurrentProfile, SplitSummary};
 
 use super::legend::{self, LegendEntry};
 use super::nav;
-
-/// matplotlib's default colour cycle (C0, C1, C2), as in the Python plot.
-const CYCLE: [Color32; 3] =
-    [Color32::from_rgb(31, 119, 180), Color32::from_rgb(255, 127, 14), Color32::from_rgb(44, 160, 44)];
+use crate::theme;
 
 /// Two lines of values under the plot.
 const READOUT_HEIGHT: f32 = 44.0;
@@ -129,23 +126,27 @@ pub struct ReturnView {
 
 impl ReturnView {
     pub fn ui(&mut self, ui: &mut egui::Ui, split: &SplitSummary, generation: u64, units: UnitSystem) {
-        egui::Grid::new("split_table").striped(true).num_columns(3).spacing([24.0, 3.0]).show(ui, |ui| {
-            ui.label(RichText::new("Ground conductor").strong());
-            ui.label(RichText::new("E-field share").strong());
-            ui.label(RichText::new("Return current (HF)").strong());
-            ui.end_row();
-            for r in &split.rows {
-                ui.horizontal(|ui| {
-                    ui.add_space(18.0 * f32::from(r.indent));
-                    ui.label(&r.label);
-                });
-                ui.label(RichText::new(format!("{:6.1} %", r.field_pct)).monospace());
-                ui.label(RichText::new(format!("{:6.1} %", r.current_pct)).monospace());
+        theme::card(ui).inner_margin(egui::Margin::symmetric(12, 6)).show(ui, |ui| {
+            // low rows: the table must leave room for the plot
+            ui.spacing_mut().interact_size.y = 17.0;
+            egui::Grid::new("split_table").striped(true).num_columns(3).spacing([28.0, 2.0]).show(ui, |ui| {
+                ui.label(theme::heading("Ground conductor"));
+                ui.label(theme::heading("E-field share"));
+                ui.label(theme::heading("Return current (HF)"));
                 ui.end_row();
-            }
+                for r in &split.rows {
+                    ui.horizontal(|ui| {
+                        ui.add_space(18.0 * f32::from(r.indent));
+                        ui.label(&r.label);
+                    });
+                    ui.label(format!("{:.1} %", r.field_pct));
+                    ui.label(format!("{:.1} %", r.current_pct));
+                    ui.end_row();
+                }
+            });
         });
-        ui.add_space(4.0);
-        ui.label(&split.info);
+        ui.add_space(2.0);
+        ui.label(egui::RichText::new(&split.info).small().color(theme::of(ui).muted));
         ui.add_space(2.0);
         ui.horizontal(|ui| {
             if ui.button("Fit y").on_hover_text("keep the x range, scale y to the curves in it").clicked() {
@@ -171,7 +172,9 @@ impl ReturnView {
         let [_, _, ymin, ymax] = fit_bounds(split);
         let hw = split.plot.half_width;
         let pending = self.pending.take();
+        let (colours, grid) = (theme::of(ui).series, theme::plot_grid(ui));
         let plot = Plot::new(("return_current", generation))
+            .grid_color(grid)
             .height((ui.available_height() - READOUT_HEIGHT).max(160.0))
             .x_axis_label(format!("x [{unit}]"))
             .y_axis_label(format!("J_s / I  [1/{unit}]"))
@@ -191,7 +194,7 @@ impl ReturnView {
                 let pts = vec![[a, ymin], [b, ymin], [b, ymax], [a, ymax]];
                 pui.polygon(
                     Polygon::new("", PlotPoints::from(pts))
-                        .fill_color(Color32::from_rgba_unmultiplied(31, 119, 180, 24))
+                        .fill_color(colours[0].gamma_multiply(0.12))
                         .stroke(Stroke::NONE),
                 );
             }
@@ -204,8 +207,8 @@ impl ReturnView {
                         continue;
                     }
                     let mut line = Line::new(p.label.clone(), PlotPoints::from(seg))
-                        .color(CYCLE[p.color % CYCLE.len()])
-                        .width(1.4);
+                        .color(colours[p.color % colours.len()])
+                        .width(theme::CURVE_WIDTH);
                     if p.dashed {
                         line = line.style(LineStyle::dashed_loose());
                     }
@@ -227,12 +230,12 @@ impl ReturnView {
             .iter()
             .map(|p| LegendEntry {
                 label: format!("{}, {:.1} %", p.label, p.share_pct),
-                color: CYCLE[p.color % CYCLE.len()],
+                color: colours[p.color % colours.len()],
                 dashed: p.dashed,
-                width: 1.6,
+                width: theme::CURVE_WIDTH,
             })
             .collect();
-        legend::draw(ui, *resp.transform.frame(), 14.0, &entries);
+        legend::draw(ui, *resp.transform.frame(), legend::Corner::Right, 14.0, &entries);
 
         // values of all curves at the cursor
         let text = match nav::hover_x(&resp) {

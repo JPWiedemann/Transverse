@@ -5,6 +5,7 @@ pub mod field;
 mod legend;
 pub mod loss;
 mod nav;
+pub mod results;
 pub mod return_current;
 
 #[cfg(test)]

@@ -174,6 +174,17 @@ fn geometry_lines(w: &mut String, e: &PlanarParams) {
     let _ = writeln!(w, "           {total}{kind}{}  [{}]\n", e.structure_name(), parts.join(", "));
 }
 
+/// The structure and its dimensions as lines of text without the report's indentation.
+pub(super) fn geometry_text(p: &PlanarParams) -> Vec<String> {
+    let mut s = String::new();
+    geometry_lines(&mut s, &p.effective());
+    s.lines()
+        .map(|l| l.trim().trim_start_matches("Geometry : ").trim_start_matches("Etching  : ").to_string())
+        .filter(|l| !l.is_empty())
+        .map(|l| l.replace(" um", " µm"))
+        .collect()
+}
+
 /// Title and geometry.
 fn heading(title: &str, p: &PlanarParams) -> String {
     let mut s = String::new();

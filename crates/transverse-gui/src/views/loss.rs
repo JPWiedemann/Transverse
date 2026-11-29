@@ -10,6 +10,7 @@ use transverse_core::units::{FREQ_UNITS, UnitSystem, factor, format_g, grid_step
 
 use super::legend::{self, LegendEntry};
 use super::nav;
+use crate::theme;
 
 const POINTS: usize = 400;
 const DEFAULT_FMAX_HZ: f64 = 20e9;
@@ -18,9 +19,6 @@ const DEFAULT_FMAX_HZ: f64 = 20e9;
 const RANGE_MARGIN: f64 = 1.02;
 /// Two lines of values under the plot.
 const READOUT_HEIGHT: f32 = 44.0;
-/// Curve colours (matplotlib C0, C1; the total uses the text colour).
-const CONDUCTOR: Color32 = Color32::from_rgb(31, 119, 180);
-const DIELECTRIC: Color32 = Color32::from_rgb(255, 127, 14);
 
 /// What the loss tab shows.
 #[derive(Clone, Copy)]
@@ -158,7 +156,9 @@ impl LossView {
             let bad = parse_number(&self.fmax_text).is_none();
             ui.add_sized(
                 [90.0, ui.spacing().interact_size.y],
-                egui::TextEdit::singleline(&mut self.fmax_text).text_color_opt(bad.then_some(Color32::RED)),
+                egui::TextEdit::singleline(&mut self.fmax_text)
+                    .text_color_opt(bad.then_some(theme::of(ui).danger))
+                    .align(egui::Align2::LEFT_CENTER),
             );
             egui::ComboBox::from_id_salt("fmax_unit").selected_text(&self.fmax_unit).width(48.0).show_ui(
                 ui,
@@ -191,6 +191,8 @@ impl LossView {
             PlotPoints::from(c.iter().map(|r| [r.0, pick(r)]).collect::<Vec<_>>())
         };
         let total_colour = ui.visuals().text_color();
+        let [conductor, dielectric, _] = theme::of(ui).series;
+        let grid = theme::plot_grid(ui);
         // the primary (left) axis follows the unit system, the other one shows the second unit
         let (axis_label, k_axis, _, _) = loss_axes(units);
         let plot = Plot::new(("loss", generation, fmax.to_bits()))
@@ -201,15 +203,17 @@ impl LossView {
             .y_axis_formatter(move |mark, _| format_g(mark.value * k_axis))
             .y_grid_spacer(uniform_grid_spacer(move |g| grid_steps_mm(g.base_step_size, 1.0 / k_axis)))
             .default_x_bounds(0.0, fmax / 1e9)
-            .include_y(0.0);
+            .include_y(0.0)
+            .grid_color(grid);
         let resp = nav::configure(plot).show(ui, |pui| {
             nav::wheel_zoom(pui);
             if let Some(v) = pending {
                 pui.set_plot_bounds(PlotBounds::from_min_max([v[0], v[2]], [v[1], v[3]]));
             }
-            pui.line(Line::new("Conductor", series(|r| r.1)).color(CONDUCTOR).width(1.6));
-            pui.line(Line::new("Dielectric", series(|r| r.2)).color(DIELECTRIC).width(1.6));
-            pui.line(Line::new("Total", series(|r| r.3)).color(total_colour).width(2.4));
+            let curve = |name: &str, points, colour| Line::new(name, points).color(colour);
+            pui.line(curve("Conductor", series(|r| r.1), conductor).width(theme::CURVE_WIDTH));
+            pui.line(curve("Dielectric", series(|r| r.2), dielectric).width(theme::CURVE_WIDTH));
+            pui.line(curve("Total", series(|r| r.3), total_colour).width(theme::SUM_WIDTH));
             pui.add(
                 VLine::new("", f_hz / 1e9).color(Color32::GRAY).width(0.9).style(LineStyle::dashed_loose()),
             );
@@ -221,11 +225,13 @@ impl LossView {
         legend::draw(
             ui,
             *resp.transform.frame(),
+            // the losses rise to the right
+            legend::Corner::Left,
             0.0,
             &[
-                entry("Conductor", CONDUCTOR, 1.6),
-                entry("Dielectric", DIELECTRIC, 1.6),
-                entry("Total", total_colour, 2.4),
+                entry("Conductor", conductor, theme::CURVE_WIDTH),
+                entry("Dielectric", dielectric, theme::CURVE_WIDTH),
+                entry("Total", total_colour, theme::SUM_WIDTH),
             ],
         );
 

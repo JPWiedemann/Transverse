@@ -12,6 +12,7 @@ use transverse_core::postproc::{self, EField, StreamOptions};
 use transverse_core::quasistatic::Accuracy;
 
 use crate::mesh_field::MeshFieldData;
+use crate::results::ResultSheet;
 use transverse_core::{Ctl, TvError, TvResult};
 
 // ---------------------------------------------------------------------------------------------
@@ -399,6 +400,8 @@ pub struct Analysis {
     pub pair: Option<PairResult>,
     /// Formatted text of all results.
     pub report: String,
+    /// The same results as cards and tables.
+    pub sheet: ResultSheet,
     /// Frequency-dependent values, one per mode in the order of `modes`.
     pub freq: Vec<Box<dyn FreqResponse>>,
     pub field: Option<FieldData>,

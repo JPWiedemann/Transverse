@@ -21,3 +21,4 @@ License
 Transverse is free software: GNU General Public License, version 3 only (see LICENSE).
 Source code: https://github.com/JPWiedemann/Transverse
 Licenses of the bundled third-party libraries: THIRD_PARTY_LICENSES.txt
+License of the bundled Inter font (SIL Open Font License 1.1): Inter-LICENSE.txt
