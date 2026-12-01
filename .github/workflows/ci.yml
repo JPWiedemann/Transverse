@@ -89,7 +89,7 @@ jobs:
       - name: Release script tests
         # an explicit file: Node 22 does not expand a directory argument (newer versions do)
         run: node --test scripts/release.test.mjs
-      - uses: astral-sh/setup-uv@v6
+      - uses: astral-sh/setup-uv@v7
       - name: Python reference implementation
         working-directory: python
         run: |
