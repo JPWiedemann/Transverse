@@ -10,6 +10,8 @@
     invalid: boolean;
     /** set by a picked material: shown, not editable */
     locked: boolean;
+    /** the frequency a dielectric's value is shown at ("@ 1 GHz"), in place of the unit */
+    at?: string;
     library: Material[];
     searchMaterials: (cls: MaterialClass, query: string) => { custom: boolean; ids: string[] };
     onText: (text: string) => void;
@@ -18,7 +20,7 @@
     onChoice: (index: number) => void;
     onMaterial: (id: string) => void;
   }
-  let { spec, state, invalid, locked, library, searchMaterials, onText, onUnit, onFlag, onChoice, onMaterial }: Props = $props();
+  let { spec, state, invalid, locked, at, library, searchMaterials, onText, onUnit, onFlag, onChoice, onMaterial }: Props = $props();
 
   const id = $derived(`p-${spec.key}`);
   const units = $derived(unitOptions(spec));
@@ -53,7 +55,9 @@
       value={state.text}
       oninput={(e) => onText(e.currentTarget.value)}
     />
-    {#if units.length > 0}
+    {#if at !== undefined}
+      <span class="fixed-unit at" title="The value of the material at the frequency of the analysis">{at}</span>
+    {:else if units.length > 0}
       <select aria-label="{spec.label} unit" value={state.unit} onchange={(e) => onUnit(e.currentTarget.value)}>
         {#each units as u}
           <option value={u}>{u}</option>
@@ -66,6 +70,12 @@
 {/if}
 
 <style>
+  .at {
+    font-size: 11.5px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
   .flag {
     grid-column: 1 / -1;
     min-height: 26px;

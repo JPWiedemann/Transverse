@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { FormState } from '../lib/form';
-  import { isLocked, isVisible } from '../lib/form';
-  import type { Material, MaterialClass, ParamSet, ParamSpec, Preset } from '../lib/types';
+  import { atFrequency, frequencyText, isLocked, isVisible, type Materials } from '../lib/form';
+  import type { MaterialClass, ParamSet, ParamSpec, Preset } from '../lib/types';
   import ParamField from './ParamField.svelte';
 
   interface Props {
@@ -10,8 +10,8 @@
     controls: ParamSet;
     presets: Preset[];
     onPreset: (preset: Preset) => void;
-    /** the built-in materials, for the material fields */
-    library: Material[];
+    /** the built-in materials and their values at a frequency, for the material fields */
+    mats: Materials;
     searchMaterials: (cls: MaterialClass, query: string) => { custom: boolean; ids: string[] };
     invalidKey: string | null;
     /** the groups that are folded away */
@@ -23,7 +23,7 @@
     onChoice: (key: string, index: number) => void;
     onMaterial: (key: string, id: string) => void;
   }
-  let { specs, form, controls, presets, onPreset, library, searchMaterials, invalidKey, collapsed, onToggle, onText, onUnit, onFlag, onChoice, onMaterial }: Props =
+  let { specs, form, controls, presets, onPreset, mats, searchMaterials, invalidKey, collapsed, onToggle, onText, onUnit, onFlag, onChoice, onMaterial }: Props =
     $props();
 
   // only what the structure uses, in groups in the order of their first parameter; empty groups are left out
@@ -58,8 +58,9 @@
             {spec}
             state={st}
             invalid={invalidKey === spec.key}
-            locked={isLocked(specs, form, spec.key)}
-            {library}
+            locked={isLocked(specs, mats, form, spec.key)}
+            at={atFrequency(specs, mats, form, spec.key) ? `@ ${frequencyText(specs, form) ?? '?'}` : undefined}
+            library={mats.library}
             {searchMaterials}
             onText={(t) => onText(spec.key, t)}
             onUnit={(u) => onUnit(spec.key, u)}

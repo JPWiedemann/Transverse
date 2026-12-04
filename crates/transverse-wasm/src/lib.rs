@@ -89,6 +89,13 @@ pub fn materials() -> Result<String, JsError> {
     json(transverse_lines::materials::library())
 }
 
+/// The values of a library material at the frequency `f_hz` (stated values for `undefined`), in the order of the
+/// fields a material field controls (`[er, tan d]` or `[sigma]`); `undefined` for an unknown id.
+#[wasm_bindgen]
+pub fn material_values(id: &str, f_hz: Option<f64>) -> Option<Vec<f64>> {
+    transverse_lines::materials::find(id).map(|m| m.values_at(f_hz))
+}
+
 /// The materials of a class (`"dielectric"`, `"conductor"`) that match a query, best first, and whether "Custom"
 /// matches too: `{custom: bool, ids: [string]}` (the fuzzy search of the desktop app).
 #[wasm_bindgen]

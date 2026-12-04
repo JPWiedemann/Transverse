@@ -3,7 +3,7 @@
 // conversion to internal units (mm, Hz) happens in `toParams`. Port of transverse-gui/form.rs.
 
 import type { Material, ParamSet, ParamSpec, Preset, Visibility } from './types';
-import { FREQ_UNITS, LAMBDA, LEN_UNITS, factor as unitFactor, formatG, parseNumber } from './units';
+import { FREQ_UNITS, LAMBDA, LEN_UNITS, factor as unitFactor, formatG, formatSig, parseNumber } from './units';
 
 export type FieldState =
   | { kind: 'quantity'; text: string; unit: string }
@@ -212,12 +212,12 @@ export function toSaved(form: FormState): SavedForm {
 
 /** Restore saved fields; unknown keys, wrong kinds and invalid units are ignored. A saved material that is not
  * in `library` (or of the wrong class) is ignored too, and a library material shows its current values. */
-export function loadSaved(specs: ParamSpec[], library: Material[], form: FormState, saved: unknown): FormState {
+export function loadSaved(specs: ParamSpec[], mats: Materials, form: FormState, saved: unknown): FormState {
   let out = loadSavedFields(specs, form, saved);
   const s = (typeof saved === 'object' && saved !== null ? saved : {}) as SavedForm;
   for (const spec of specs) {
     const id = s[spec.key]?.material;
-    if ('Material' in spec.kind && typeof id === 'string') out = pickMaterial(specs, library, out, spec.key, id);
+    if ('Material' in spec.kind && typeof id === 'string') out = pickMaterial(specs, mats, out, spec.key, id);
   }
   return out;
 }
@@ -250,46 +250,91 @@ function loadSavedFields(specs: ParamSpec[], form: FormState, saved: unknown): F
 // ------------------------------------------------------------------------------------------------
 // Materials (port of transverse-gui/form_materials.rs)
 
-/** The values of a material in the order of the fields a material field controls. */
-function materialValues(m: Material): number[] {
-  const p = m.properties;
-  return 'Dielectric' in p ? [p.Dielectric.er, p.Dielectric.tand] : [p.Conductor.sigma];
+/** The library and its values at a frequency (the wasm module; tests pass their own). */
+export interface Materials {
+  library: Material[];
+  /** values of a material at a frequency [Hz] (stated values without one), in the order of the fields */
+  valuesAt: (id: string, fHz: number | undefined) => number[] | undefined;
 }
 
 export const materialClass = (m: Material) => ('Dielectric' in m.properties ? 'dielectric' : 'conductor');
 
-/** Pick a material in a material field: a library material writes its values into the fields it controls (in
- * their display units); CUSTOM leaves them as they are. An unknown id or one of another class is ignored. */
-export function pickMaterial(
-  specs: ParamSpec[],
-  library: Material[],
-  form: FormState,
-  key: string,
-  id: string,
-): FormState {
+/** Significant digits of the er and tan d a picked dielectric shows (the analysis uses the exact values). */
+export const DIELECTRIC_DIGITS = 3;
+
+const frequencySpec = (specs: ParamSpec[]) => specs.find((s) => 'Frequency' in s.kind);
+
+/** The frequency typed in the form [Hz], if its text is a number. */
+export function frequencyOf(specs: ParamSpec[], form: FormState): number | undefined {
+  const spec = frequencySpec(specs);
+  const st = spec && form[spec.key];
+  if (!spec || st?.kind !== 'quantity') return undefined;
+  const v = parseNumber(st.text);
+  const f = factor(spec, st.unit, undefined);
+  return v !== undefined && f !== undefined ? v * f : undefined;
+}
+
+/** The frequency as its field shows it, e.g. "2.4 GHz", if its text is a number. */
+export function frequencyText(specs: ParamSpec[], form: FormState): string | undefined {
+  const spec = frequencySpec(specs);
+  const st = spec && form[spec.key];
+  if (st?.kind !== 'quantity') return undefined;
+  const v = parseNumber(st.text);
+  return v === undefined ? undefined : `${formatG(v)} ${st.unit}`;
+}
+
+/** Pick a material in a material field: a library material writes its values at the typed frequency into the
+ * fields it controls (in their display units); CUSTOM leaves them as they are. An unknown id or one of another
+ * class is ignored. */
+export function pickMaterial(specs: ParamSpec[], mats: Materials, form: FormState, key: string, id: string): FormState {
   const spec = specs.find((s) => s.key === key);
   if (!spec || !('Material' in spec.kind)) return form;
-  const { class: cls, fields } = spec.kind.Material;
-  const m = library.find((x) => x.id === id);
-  if (m ? materialClass(m) !== cls : id !== CUSTOM) return form;
-  const out: FormState = { ...form, [key]: { kind: 'material', id } };
-  if (!m) return out;
-  const values = materialValues(m);
-  fields.forEach((field, i) => {
-    const target = specs.find((s) => s.key === field);
-    const st = out[field];
-    if (!target || st?.kind !== 'quantity' || values[i] === undefined) return;
-    const f = factor(target, st.unit, undefined) ?? 1;
-    out[field] = { ...st, text: formatG(values[i] / f) };
-  });
+  const m = mats.library.find((x) => x.id === id);
+  if (m ? materialClass(m) !== spec.kind.Material.class : id !== CUSTOM) return form;
+  return refreshMaterials(specs, mats, { ...form, [key]: { kind: 'material', id } });
+}
+
+/** The form with the values of every picked library material at the typed frequency in the fields it controls
+ * (the stated values while the frequency is no number). Applied after every change of the form. */
+export function refreshMaterials(specs: ParamSpec[], mats: Materials, form: FormState): FormState {
+  const f = frequencyOf(specs, form);
+  let out = form;
+  for (const spec of specs) {
+    const st = form[spec.key];
+    if (!('Material' in spec.kind) || st?.kind !== 'material') continue;
+    const values = mats.library.some((m) => m.id === st.id) ? mats.valuesAt(st.id, f) : undefined;
+    if (!values) continue;
+    // a dielectric's values come from a model at the frequency: three significant digits
+    const dielectric = spec.kind.Material.class === 'dielectric';
+    const show = (v: number) => (dielectric ? formatSig(v, DIELECTRIC_DIGITS) : formatG(v));
+    spec.kind.Material.fields.forEach((field, i) => {
+      const target = specs.find((s) => s.key === field);
+      const cur = out[field];
+      if (!target || cur?.kind !== 'quantity' || values[i] === undefined) return;
+      const text = show(values[i] / (factor(target, cur.unit, undefined) ?? 1));
+      if (text !== cur.text) out = { ...out, [field]: { ...cur, text } };
+    });
+  }
   return out;
 }
 
-/** Whether a field is set by a picked material (and so cannot be edited). */
-export function isLocked(specs: ParamSpec[], form: FormState, key: string): boolean {
-  return specs.some((s) => {
-    if (!('Material' in s.kind) || !s.kind.Material.fields.includes(key)) return false;
+/** The picked library material that sets a field, if one does. */
+function lockingMaterial(specs: ParamSpec[], mats: Materials, form: FormState, key: string): Material | undefined {
+  for (const s of specs) {
+    if (!('Material' in s.kind) || !s.kind.Material.fields.includes(key)) continue;
     const st = form[s.key];
-    return st?.kind === 'material' && st.id !== CUSTOM;
-  });
+    if (st?.kind === 'material') return mats.library.find((m) => m.id === st.id);
+  }
+  return undefined;
+}
+
+/** Whether a field is set by a picked material (and so cannot be edited). */
+export function isLocked(specs: ParamSpec[], mats: Materials, form: FormState, key: string): boolean {
+  return lockingMaterial(specs, mats, form, key) !== undefined;
+}
+
+/** Whether a field shows the value of a dielectric at the typed frequency (which the form then names). */
+export function atFrequency(specs: ParamSpec[], mats: Materials, form: FormState, key: string): boolean {
+  const m = lockingMaterial(specs, mats, form, key);
+  return m !== undefined && materialClass(m) === 'dielectric';
 }

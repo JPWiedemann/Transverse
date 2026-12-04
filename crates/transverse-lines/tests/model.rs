@@ -521,10 +521,15 @@ fn a_library_material_sets_the_numbers_it_controls() {
     set.set("mat2", ParamValue::Text("ro4003c".into()));
     set.set("mat_cond", ParamValue::Text("gold".into()));
     let p = PlanarParams::from_set(&set).unwrap();
-    let Properties::Dielectric { er, tand } = materials::find("ro4003c").unwrap().properties else {
-        panic!()
-    };
-    assert_eq!((p.er2, p.tand2), (er, tand), "the typed er2 is overridden");
+    let ro = materials::find("ro4003c").unwrap();
+    let Properties::Dielectric { er, tand } = ro.properties else { panic!() };
+    // the values at the analysis frequency (1 GHz): a little higher Dk than at 10 GHz, where they are stated
+    assert_eq!(vec![p.er2, p.tand2], ro.values_at(Some(1e9)), "the typed er2 is overridden");
+    assert!(p.er2 > er && p.er2 < er * 1.01 && (p.tand2 / tand - 1.0).abs() < 0.05, "{} {}", p.er2, p.tand2);
+    let mut at10 = set.clone();
+    at10.set("f", ParamValue::Num(1e10));
+    let at10 = PlanarParams::from_set(&at10).unwrap();
+    assert!((at10.er2 - er).abs() < 1e-12 && (at10.tand2 - tand).abs() < 1e-15);
     assert_eq!(p.sigma, 4.10e7);
     assert_eq!((p.materials.lower.as_str(), p.materials.conductor.as_str()), ("ro4003c", "gold"));
     // the untouched groups keep the typed numbers

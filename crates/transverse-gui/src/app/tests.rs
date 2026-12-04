@@ -86,6 +86,8 @@ fn the_side_panel_keeps_its_width() {
     {
         app.form.pick_material(&*model, key, longest(class));
     }
+    // and a long frequency named next to the values of the dielectrics
+    app.form.fields.insert("f", FieldState::Quantity { text: "2450.12345".into(), unit: "MHz".into() });
     let widths = side_widths(&mut app, &ctx);
     assert!(widths.iter().all(|w| (w - first).abs() < 0.5), "materials: {widths:?}");
 }

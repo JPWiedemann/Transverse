@@ -1,6 +1,7 @@
 //! Numerics for Transverse. No UI, no files, no threads: portable to wasm32.
 
 pub mod control;
+pub mod dielectric;
 pub mod error;
 pub mod fd2d;
 pub mod fem;

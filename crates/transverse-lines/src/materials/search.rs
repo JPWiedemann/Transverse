@@ -1,6 +1,8 @@
-//! Fuzzy search of the materials of one class, for the dropdowns: every word of the query must be found in the
-//! name or id of a material, as a substring or else as a subsequence of its letters ("rt588" finds
-//! "RT/duroid 5880", "4450" finds "RO4450F"). Results are ranked by how well the words match.
+//! Fuzzy search of the materials of one class, for the dropdowns: every word of the query must be found in one
+//! word of the name or id of a material, as a substring, or else as an abbreviation: its characters in order,
+//! starting with the first one of that word ("rt588" finds "RT/duroid 5880", "4450" finds "RO4450F", "dur"
+//! finds "duroid", "rgrs" finds "Rogers"). A query word is never put together from several words of the name, so
+//! "3333" finds nothing. Results are ranked by how well the words match.
 
 use super::{Material, MaterialClass, of_class};
 
@@ -9,27 +11,30 @@ fn normalise(s: &str) -> String {
     s.chars().map(|c| if c.is_alphanumeric() { c.to_ascii_lowercase() } else { ' ' }).collect()
 }
 
-/// How well one query word matches the text (higher is better), `None` if it does not.
-fn word_score(word: &str, text: &str) -> Option<i32> {
-    let at_word_start = |i: usize| i == 0 || text.as_bytes().get(i - 1) == Some(&b' ');
-    if let Some(i) = text.find(word) {
-        // a substring; better at the start of a word, and better the more of the word it covers
-        let start = text[i..].find(' ').map_or(text.len(), |e| i + e);
-        let whole = start - i == word.len();
-        return Some(100 + if at_word_start(i) { 40 } else { 0 } + if whole { 20 } else { 0 });
+/// How well one query word matches one word of the text (higher is better), `None` if it does not.
+fn in_word(word: &str, text_word: &str) -> Option<i32> {
+    if let Some(i) = text_word.find(word) {
+        // a substring; better at the start of the word, and best as the whole word
+        return Some(100 + if i == 0 { 40 } else { 0 } + if text_word.len() == word.len() { 20 } else { 0 });
     }
-    // a subsequence: every gap between matched characters costs
-    let mut chars = text.char_indices();
-    let mut last: Option<usize> = None;
-    let mut gaps = 0;
-    for c in word.chars() {
-        let (i, _) = chars.by_ref().find(|&(_, t)| t == c)?;
-        if let Some(l) = last {
-            gaps += i - l - 1;
-        }
-        last = Some(i);
+    // an abbreviation: the characters in order, from the first one of the word; every skipped one costs
+    let mut rest = text_word.chars().enumerate();
+    let (mut last, mut gaps) = (0, 0);
+    for (k, c) in word.chars().enumerate() {
+        let (i, _) = if k == 0 {
+            rest.next().filter(|&(_, t)| t == c)?
+        } else {
+            rest.by_ref().find(|&(_, t)| t == c)?
+        };
+        gaps += i.saturating_sub(last + 1);
+        last = i;
     }
     Some(50 - gaps.min(49) as i32)
+}
+
+/// How well one query word matches the text: the best of its words.
+fn word_score(word: &str, text: &str) -> Option<i32> {
+    text.split_whitespace().filter_map(|t| in_word(word, t)).max()
 }
 
 /// How well a query matches a material, `None` if some word of the query is not found.
@@ -76,7 +81,12 @@ mod tests {
         assert_eq!(ids(Dielectric, "4450")[0], "ro4450f");
         assert_eq!(ids(Dielectric, "prepreg"), ["ro4450f"]);
         assert_eq!(ids(Dielectric, "rt588")[0], "rt5880");
-        assert_eq!(ids(Dielectric, "dur5880")[0], "rt5880");
+        assert_eq!(ids(Dielectric, "rgrs 4003"), ["ro4003c"]);
+        assert_eq!(ids(Dielectric, "dur 5880")[0], "rt5880");
+        // a word is never put together from several words of the name, nor from scattered characters
+        assert!(ids(Dielectric, "rogers ro 3333").is_empty());
+        assert!(ids(Dielectric, "3333").is_empty());
+        assert!(ids(Dielectric, "dur5880").is_empty());
         assert_eq!(ids(Dielectric, "duroid 6010")[0], "rt6010");
         assert_eq!(ids(Dielectric, "RO4350B"), ["ro4350b"]);
         // every word has to match

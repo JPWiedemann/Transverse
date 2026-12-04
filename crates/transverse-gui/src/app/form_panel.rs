@@ -165,6 +165,8 @@ impl App {
         if let Some((key, id)) = pick {
             self.form.pick_material(&*model, key, &id);
         }
+        // the values of the picked dielectrics follow the frequency as it is typed
+        self.form.refresh_materials(&*model);
     }
 
     fn param_row(
@@ -184,6 +186,9 @@ impl App {
         }
         let options = unit_options(spec);
         let locked = self.form.locked(&*self.model, spec.key);
+        // a dielectric's value at the typed frequency: the form says which
+        let at =
+            self.form.at_frequency(&*self.model, spec.key).then(|| self.form.frequency_text(&*self.model));
         let Some(state) = self.form.fields.get_mut(spec.key) else {
             return;
         };
@@ -197,7 +202,13 @@ impl App {
                 } else {
                     entry(ui, text);
                 }
-                if options.is_empty() {
+                if let Some(at) = at {
+                    let text = at.map_or(String::new(), |f| format!("@ {f}"));
+                    cell(ui, UNIT_WIDTH, |ui| {
+                        ui.add(egui::Label::new(egui::RichText::new(text).weak().size(11.5)).truncate())
+                            .on_hover_text("The value of the material at the frequency of the analysis");
+                    });
+                } else if options.is_empty() {
                     ui.weak(&*unit);
                 } else {
                     egui::ComboBox::from_id_salt((spec.key, "unit"))

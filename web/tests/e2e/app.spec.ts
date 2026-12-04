@@ -443,14 +443,21 @@ test('a library material fills and locks its fields, and custom keeps the values
   await mat2.press('Enter');
   await expect(page.getByRole('listbox', { name: 'Materials' })).toHaveCount(0);
   await expect(mat2).toHaveValue('Rogers RO4003C');
-  await expect(er2).toHaveValue('3.55');
-  await expect(page.locator('#p-tand2')).toHaveValue('0.0027');
   await expect(er2).toBeDisabled();
+  // the values at the frequency of the analysis (1 GHz), named next to them; the data sheet's at 10 GHz
+  const lower = page.locator('details', { hasText: 'Lower half' });
+  await expect(er2).toHaveValue('3.56');
+  await expect(lower.getByText('@ 1 GHz')).toHaveCount(2);
+  await page.getByLabel('Frequency', { exact: true }).fill('10');
+  await expect(er2).toHaveValue('3.55');
+  await expect(page.locator('#p-tand2')).toHaveValue('0.00270');
+  await expect(lower.getByText('@ 10 GHz')).toHaveCount(2);
   // a click on an option picks it; the list has only the field's class
   await page.locator('#p-mat_cond').click();
   await expect(listed.filter({ hasText: 'Rogers' })).toHaveCount(0);
   await listed.filter({ hasText: 'Gold' }).click();
   await expect(page.locator('#p-sigma')).toHaveValue('41');
+  await expect(page.locator('details', { hasText: 'Conductor' }).getByText(/^@/)).toHaveCount(0);
   // no match, and Escape keeps the material
   await mat2.click();
   await mat2.fill('zzz');
@@ -473,9 +480,12 @@ test('a library material fills and locks its fields, and custom keeps the values
   await expect(mat2).toHaveValue('Custom');
   await expect(er2).toBeEnabled();
   await expect(er2).toHaveValue('3.55');
+  await expect(lower.getByText(/^@/)).toHaveCount(0);
   // a screenshot of the open list, to look at
   await mat2.click();
   await mat2.fill('rogers');
+  await mat2.press('Enter');
+  await page.getByLabel('Frequency', { exact: true }).fill('2.45');
   await page.screenshot({ path: test.info().outputPath('material-picker.png') });
   expect(errors).toEqual([]);
 });
