@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { FormState } from '../lib/form';
-  import { isVisible } from '../lib/form';
-  import type { ParamSet, ParamSpec, Preset } from '../lib/types';
+  import { isLocked, isVisible } from '../lib/form';
+  import type { Material, MaterialClass, ParamSet, ParamSpec, Preset } from '../lib/types';
   import ParamField from './ParamField.svelte';
 
   interface Props {
@@ -10,6 +10,9 @@
     controls: ParamSet;
     presets: Preset[];
     onPreset: (preset: Preset) => void;
+    /** the built-in materials, for the material fields */
+    library: Material[];
+    searchMaterials: (cls: MaterialClass, query: string) => { custom: boolean; ids: string[] };
     invalidKey: string | null;
     /** the groups that are folded away */
     collapsed: string[];
@@ -18,8 +21,10 @@
     onUnit: (key: string, unit: string) => void;
     onFlag: (key: string, value: boolean) => void;
     onChoice: (key: string, index: number) => void;
+    onMaterial: (key: string, id: string) => void;
   }
-  let { specs, form, controls, presets, onPreset, invalidKey, collapsed, onToggle, onText, onUnit, onFlag, onChoice }: Props = $props();
+  let { specs, form, controls, presets, onPreset, library, searchMaterials, invalidKey, collapsed, onToggle, onText, onUnit, onFlag, onChoice, onMaterial }: Props =
+    $props();
 
   // only what the structure uses, in groups in the order of their first parameter; empty groups are left out
   const groups = $derived.by(() => {
@@ -53,10 +58,14 @@
             {spec}
             state={st}
             invalid={invalidKey === spec.key}
+            locked={isLocked(specs, form, spec.key)}
+            {library}
+            {searchMaterials}
             onText={(t) => onText(spec.key, t)}
             onUnit={(u) => onUnit(spec.key, u)}
             onFlag={(v) => onFlag(spec.key, v)}
             onChoice={(i) => onChoice(spec.key, i)}
+            onMaterial={(id) => onMaterial(spec.key, id)}
           />
         {/if}
       {/each}

@@ -2,7 +2,7 @@
 
 use super::*;
 use eframe::egui::{Pos2, Rect, Shape, vec2};
-use transverse_gui::form::unit_options;
+use transverse_gui::form::{FieldState, unit_options};
 use transverse_lines::model::ParamValue;
 
 fn texts(shape: &Shape, out: &mut Vec<String>) {
@@ -75,6 +75,19 @@ fn the_side_panel_keeps_its_width() {
             assert!(widths.iter().all(|w| (w - first).abs() < 0.5), "unit {k}: {widths:?}");
         }
     }
+    // the longest material names (custom gap material shown)
+    app.form.fields.insert("gap_mode", FieldState::Choice(2));
+    let longest = |class| {
+        transverse_lines::materials::of_class(class).max_by_key(|m| m.name.len()).map(|m| m.id).unwrap()
+    };
+    use transverse_lines::materials::MaterialClass::{Conductor, Dielectric};
+    for (key, class) in
+        [("mat1", Dielectric), ("mat2", Dielectric), ("mat_gap", Dielectric), ("mat_cond", Conductor)]
+    {
+        app.form.pick_material(&*model, key, longest(class));
+    }
+    let widths = side_widths(&mut app, &ctx);
+    assert!(widths.iter().all(|w| (w - first).abs() < 0.5), "materials: {widths:?}");
 }
 
 #[test]

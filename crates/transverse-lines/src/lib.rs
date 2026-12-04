@@ -1,5 +1,6 @@
 //! Line types. Each module turns user parameters into a geometry for the solvers.
 
+pub mod materials;
 pub mod mesh_field;
 pub mod model;
 pub mod planar;

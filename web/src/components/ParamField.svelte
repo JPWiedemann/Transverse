@@ -1,18 +1,24 @@
 <script lang="ts">
   import type { FieldState } from '../lib/form';
   import { defaultUnit, unitOptions } from '../lib/form';
-  import type { ParamSpec } from '../lib/types';
+  import type { Material, MaterialClass, ParamSpec } from '../lib/types';
+  import MaterialPicker from './MaterialPicker.svelte';
 
   interface Props {
     spec: ParamSpec;
     state: FieldState;
     invalid: boolean;
+    /** set by a picked material: shown, not editable */
+    locked: boolean;
+    library: Material[];
+    searchMaterials: (cls: MaterialClass, query: string) => { custom: boolean; ids: string[] };
     onText: (text: string) => void;
     onUnit: (unit: string) => void;
     onFlag: (value: boolean) => void;
     onChoice: (index: number) => void;
+    onMaterial: (id: string) => void;
   }
-  let { spec, state, invalid, onText, onUnit, onFlag, onChoice }: Props = $props();
+  let { spec, state, invalid, locked, library, searchMaterials, onText, onUnit, onFlag, onChoice, onMaterial }: Props = $props();
 
   const id = $derived(`p-${spec.key}`);
   const units = $derived(unitOptions(spec));
@@ -26,7 +32,11 @@
   </label>
 {:else}
   <label for={id}>{spec.label}</label>
-  {#if state.kind === 'choice'}
+  {#if state.kind === 'material'}
+    {#if 'Material' in spec.kind}
+      <MaterialPicker {id} cls={spec.kind.Material.class} value={state.id} {library} search={searchMaterials} onPick={onMaterial} />
+    {/if}
+  {:else if state.kind === 'choice'}
     <select {id} class="wide" value={state.index} onchange={(e) => onChoice(Number(e.currentTarget.value))}>
       {#each choices as c, i}
         <option value={i}>{c}</option>
@@ -38,6 +48,8 @@
       type="text"
       inputmode="decimal"
       class:invalid
+      disabled={locked}
+      title={locked ? 'Set by the material. Pick "Custom" to edit it.' : undefined}
       value={state.text}
       oninput={(e) => onText(e.currentTarget.value)}
     />

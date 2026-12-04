@@ -1,6 +1,7 @@
 //! Main window: parameter form on the left, result tabs on the right.
 
 mod form_panel;
+mod material_picker;
 mod tabs;
 mod toolbar;
 
@@ -75,6 +76,8 @@ pub struct App {
     tab: Tab,
     /// Groups of the form that are folded away.
     collapsed: BTreeSet<String>,
+    /// The material field whose list is open, and the text typed into its search box.
+    material_search: Option<(&'static str, String)>,
     error: Option<String>,
 }
 
@@ -138,6 +141,7 @@ impl App {
             generation: 0,
             tab: Tab::CrossSection,
             collapsed,
+            material_search: None,
             error: None,
         }
     }

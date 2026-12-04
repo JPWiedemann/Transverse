@@ -19,12 +19,13 @@ use transverse_core::{Ctl, TvError, TvResult};
 // Parameters
 // ---------------------------------------------------------------------------------------------
 
-/// A parameter value. Choices are stored as their index; booleans as booleans.
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// A parameter value. Choices are stored as their index; booleans as booleans; materials as their id.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ParamValue {
     Bool(bool),
     Num(f64),
+    Text(String),
 }
 
 /// All parameters of a line type by key. Lengths in mm, frequencies in Hz (internal units).
@@ -38,7 +39,7 @@ impl ParamSet {
     }
 
     pub fn get(&self, key: &str) -> Option<ParamValue> {
-        self.0.get(key).copied()
+        self.0.get(key).cloned()
     }
 
     pub fn num(&self, key: &str) -> TvResult<f64> {
@@ -88,6 +89,13 @@ pub enum ParamKind {
     Bool(bool),
     /// Options and the default index.
     Choice(&'static [&'static str], usize),
+    /// A material picked from the library (value: its id, default [`crate::materials::CUSTOM`]). A picked
+    /// material sets the number `fields` (in the order of [`crate::materials::Properties::values`]), which
+    /// frontends then show locked.
+    Material {
+        class: crate::materials::MaterialClass,
+        fields: &'static [&'static str],
+    },
 }
 
 /// Another parameter has a given value (choice index, or 0/1 for a bool), or with `not` any other value. A
@@ -120,6 +128,7 @@ impl ParamSpec {
             ParamKind::Number { default, .. } => ParamValue::Num(default),
             ParamKind::Bool(b) => ParamValue::Bool(b),
             ParamKind::Choice(_, i) => ParamValue::Num(i as f64),
+            ParamKind::Material { .. } => ParamValue::Text(crate::materials::CUSTOM.to_string()),
         }
     }
 }
@@ -129,7 +138,8 @@ pub fn is_visible(when: Visibility, set: &ParamSet) -> bool {
     let holds = |c: &Condition| match set.get(c.key) {
         Some(ParamValue::Bool(b)) => (usize::from(b) == c.value) != c.not,
         Some(ParamValue::Num(v)) => (v == c.value as f64) != c.not,
-        None => true,
+        // conditions are on switches, choices and quantities only
+        Some(ParamValue::Text(_)) | None => true,
     };
     when.is_empty() || when.iter().any(|all| all.iter().all(holds))
 }

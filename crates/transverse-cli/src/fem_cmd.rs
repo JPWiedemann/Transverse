@@ -16,6 +16,7 @@ fn progress() -> Ctl {
 fn print_fem(p: &PlanarParams, a: &PlanarFemAnalysis, secs: f64) {
     let s = &a.sol;
     println!("=== FEM analysis (quadratic elements) ===");
+    println!("Materials       : {}", p.materials_summary());
     if p.undercut() > 0.0 {
         println!(
             "Etched copper   : narrow width {:.2} um, undercut {:.2} um per side, flank angle {:.1} deg",

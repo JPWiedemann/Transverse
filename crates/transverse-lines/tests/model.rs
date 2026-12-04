@@ -46,7 +46,7 @@ fn shown(set: &ParamSet) -> Vec<&'static str> {
 fn with(changes: &[(&str, ParamValue)]) -> ParamSet {
     let mut s = PlanarLine.defaults();
     for (k, v) in changes {
-        s.set(k, *v);
+        s.set(k, v.clone());
     }
     s
 }
@@ -104,7 +104,7 @@ fn presets_set_the_structure_and_nothing_else() {
         let mut set = own.clone();
         for (k, v) in preset.values {
             assert!(set.get(k).is_some(), "{}: unknown key {k}", preset.id);
-            set.set(k, *v);
+            set.set(k, v.clone());
         }
         let p = PlanarParams::from_set(&set).unwrap();
         p.validate().unwrap();
@@ -127,9 +127,14 @@ fn invalid_sets_are_rejected_and_partial_sets_use_defaults() {
         ("plane1", ParamValue::Num(1.0)),
         ("w", ParamValue::Bool(true)),
         ("max_nodes", ParamValue::Num(0.0)),
+        ("w", ParamValue::Text("0.3".into())),
+        ("mat1", ParamValue::Num(1.0)),
+        ("mat1", ParamValue::Text("unobtainium".into())),
+        ("mat1", ParamValue::Text("copper".into())),
+        ("mat_cond", ParamValue::Text("ro4350b".into())),
     ] {
         let mut s = ParamSet::default();
-        s.set(k, v);
+        s.set(k, v.clone());
         assert!(PlanarParams::from_set(&s).is_err(), "{k} = {v:?} accepted");
     }
 }
@@ -505,5 +510,52 @@ fn via_fences_are_drawn_outside_the_wall_they_stand_for() {
         let widest = f.conductors.iter().map(|c| c.x1).fold(0.0, f64::max);
         assert_eq!(widest, face);
         assert_eq!(f.conductors.iter().filter(|c| c.x1 == face && c.x1 - c.x0 > c.y1 - c.y0).count(), 3);
+    }
+}
+
+#[test]
+fn a_library_material_sets_the_numbers_it_controls() {
+    use transverse_lines::materials::{self, Properties};
+    let mut set = PlanarLine.defaults();
+    set.set("er2", ParamValue::Num(9.0));
+    set.set("mat2", ParamValue::Text("ro4003c".into()));
+    set.set("mat_cond", ParamValue::Text("gold".into()));
+    let p = PlanarParams::from_set(&set).unwrap();
+    let Properties::Dielectric { er, tand } = materials::find("ro4003c").unwrap().properties else {
+        panic!()
+    };
+    assert_eq!((p.er2, p.tand2), (er, tand), "the typed er2 is overridden");
+    assert_eq!(p.sigma, 4.10e7);
+    assert_eq!((p.materials.lower.as_str(), p.materials.conductor.as_str()), ("ro4003c", "gold"));
+    // the untouched groups keep the typed numbers
+    let d = PlanarParams::default();
+    assert_eq!((p.er1, p.tand1, p.materials.upper.as_str()), (d.er1, d.tand1, "custom"));
+    // to_set keeps the ids, and the numbers are the same as typed in as custom
+    let back = PlanarParams::from_set(&p.to_set()).unwrap();
+    assert_eq!(back, p);
+    let mut typed = p.to_set();
+    typed.set("mat2", ParamValue::Text("custom".into()));
+    typed.set("mat_cond", ParamValue::Text("custom".into()));
+    let q = PlanarParams::from_set(&typed).unwrap();
+    assert_eq!((q.er2, q.tand2, q.sigma), (p.er2, p.tand2, p.sigma));
+}
+
+#[test]
+fn material_fields_name_existing_number_fields() {
+    use transverse_lines::materials::MaterialClass;
+    let specs = PlanarLine.params();
+    for spec in specs {
+        if let ParamKind::Material { class, fields } = spec.kind {
+            let n = match class {
+                MaterialClass::Dielectric => 2,
+                MaterialClass::Conductor => 1,
+            };
+            assert_eq!(fields.len(), n, "{}", spec.key);
+            for f in fields {
+                let target = specs.iter().find(|s| s.key == *f).unwrap_or_else(|| panic!("{f}"));
+                assert!(matches!(target.kind, ParamKind::Number { .. }), "{f}");
+                assert_eq!(target.group, spec.group, "{f} is in another group than {}", spec.key);
+            }
+        }
     }
 }

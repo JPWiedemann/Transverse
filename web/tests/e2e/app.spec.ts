@@ -427,3 +427,55 @@ test('Z0 and Zdiff have target values of their own, also after a reload', async 
   await expect(page.getByLabel('Target Z0')).toHaveValue('47');
 });
 
+
+test('a library material fills and locks its fields, and custom keeps the values', async ({ page }) => {
+  const errors = watchErrors(page);
+  const er2 = page.locator('#p-er2');
+  const mat2 = page.locator('#p-mat2');
+  const listed = page.getByRole('listbox', { name: 'Materials' }).getByRole('option');
+  await expect(er2).toBeEnabled();
+  await expect(mat2).toHaveValue('Custom');
+  // typing filters the list (fuzzy), Enter picks the best match
+  await mat2.click();
+  await expect(page.getByRole('listbox', { name: 'Materials' })).toBeVisible();
+  await mat2.fill('4003');
+  await expect(listed).toHaveText(['Rogers RO4003C']);
+  await mat2.press('Enter');
+  await expect(page.getByRole('listbox', { name: 'Materials' })).toHaveCount(0);
+  await expect(mat2).toHaveValue('Rogers RO4003C');
+  await expect(er2).toHaveValue('3.55');
+  await expect(page.locator('#p-tand2')).toHaveValue('0.0027');
+  await expect(er2).toBeDisabled();
+  // a click on an option picks it; the list has only the field's class
+  await page.locator('#p-mat_cond').click();
+  await expect(listed.filter({ hasText: 'Rogers' })).toHaveCount(0);
+  await listed.filter({ hasText: 'Gold' }).click();
+  await expect(page.locator('#p-sigma')).toHaveValue('41');
+  // no match, and Escape keeps the material
+  await mat2.click();
+  await mat2.fill('zzz');
+  await expect(page.getByRole('listbox', { name: 'Materials' })).toContainText('No match');
+  await mat2.press('Escape');
+  await expect(mat2).toHaveValue('Rogers RO4003C');
+  await analyze(page);
+  await expect(page.locator('.description')).toContainText('Rogers RO4003C (er 3.55, tan d 0.0027)');
+  await expect(page.locator('.description')).toContainText('Gold (41 MS/m)');
+  // kept after a reload
+  await page.reload();
+  await expect(mat2).toHaveValue('Rogers RO4003C', { timeout: 30_000 });
+  await expect(er2).toBeDisabled();
+  // custom (with the arrow keys) unlocks and keeps the values of the material
+  await mat2.click();
+  await mat2.fill('cust');
+  await mat2.press('ArrowDown');
+  await mat2.press('ArrowUp');
+  await mat2.press('Enter');
+  await expect(mat2).toHaveValue('Custom');
+  await expect(er2).toBeEnabled();
+  await expect(er2).toHaveValue('3.55');
+  // a screenshot of the open list, to look at
+  await mat2.click();
+  await mat2.fill('rogers');
+  await page.screenshot({ path: test.info().outputPath('material-picker.png') });
+  expect(errors).toEqual([]);
+});

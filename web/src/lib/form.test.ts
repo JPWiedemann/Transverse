@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FormError, changeUnit, controlSet, applyPreset, isVisible, loadSaved, newForm, toParams, toSaved } from './form';
-import type { ParamSet, ParamSpec } from './types';
+import { CUSTOM, FormError, changeUnit, controlSet, applyPreset, isLocked, isVisible, loadSaved, newForm, pickMaterial, toParams, toSaved } from './form';
+import type { Material, ParamSet, ParamSpec } from './types';
 
 const specs: ParamSpec[] = [
   { key: 'w', label: 'Trace width w', group: 'G', kind: { Length: { default_mm: 0.3605, unit: 'mm', lambda: false } }, visible_when: [] },
@@ -98,10 +98,56 @@ describe('form', () => {
     const f = newForm(specs, defaults, wl);
     f.w = { kind: 'quantity', text: '0.5', unit: 'mil' };
     f.mode = { kind: 'choice', index: 1 };
-    const g = loadSaved(specs, newForm(specs, defaults, wl), JSON.parse(JSON.stringify(toSaved(f))));
+    const g = loadSaved(specs, [], newForm(specs, defaults, wl), JSON.parse(JSON.stringify(toSaved(f))));
     expect(g).toEqual(f);
-    const bad = loadSaved(specs, newForm(specs, defaults, wl), { w: { unit: 'parsec' }, mode: { choice: 7 }, sigma: { unit: 'S/m' } });
+    const bad = loadSaved(specs, [], newForm(specs, defaults, wl), { w: { unit: 'parsec' }, mode: { choice: 7 }, sigma: { unit: 'S/m' } });
     expect(bad).toEqual(newForm(specs, defaults, wl));
-    expect(loadSaved(specs, f, null)).toEqual(f);
+    expect(loadSaved(specs, [], f, null)).toEqual(f);
+  });
+
+  describe('materials', () => {
+    const mspecs: ParamSpec[] = [
+      { key: 'mat', label: 'Material', group: 'G', kind: { Material: { class: 'dielectric', fields: ['er', 'tand'] } }, visible_when: [] },
+      { key: 'er', label: 'er', group: 'G', kind: { Number: { default: 3.5, unit: '', scale: 1 } }, visible_when: [] },
+      { key: 'tand', label: 'tan d', group: 'G', kind: { Number: { default: 0.02, unit: '', scale: 1 } }, visible_when: [] },
+      { key: 'metal', label: 'Metal', group: 'G', kind: { Material: { class: 'conductor', fields: ['sigma'] } }, visible_when: [] },
+      { key: 'sigma', label: 'Conductivity', group: 'G', kind: { Number: { default: 5.8e7, unit: 'MS/m', scale: 1e6 } }, visible_when: [] },
+    ];
+    const mdefaults: ParamSet = { mat: CUSTOM, er: 3.5, tand: 0.02, metal: CUSTOM, sigma: 5.8e7 };
+    const library: Material[] = [
+      { id: 'gold', name: 'Gold', properties: { Conductor: { sigma: 4.1e7 } }, freq_hz: null, source: 's' },
+      { id: 'ro', name: 'RO', properties: { Dielectric: { er: 3.55, tand: 0.0027 } }, freq_hz: 1e10, source: 's' },
+    ];
+    const none = () => undefined;
+
+    it('fills and locks the fields, and custom keeps the values', () => {
+      let f = newForm(mspecs, mdefaults, none);
+      expect(f.mat).toEqual({ kind: 'material', id: CUSTOM });
+      expect(isLocked(mspecs, f, 'er')).toBe(false);
+      f = pickMaterial(mspecs, library, f, 'mat', 'ro');
+      f = pickMaterial(mspecs, library, f, 'metal', 'gold');
+      expect(f.er).toEqual({ kind: 'quantity', text: '3.55', unit: '' });
+      expect(f.sigma).toEqual({ kind: 'quantity', text: '41', unit: 'MS/m' });
+      expect(isLocked(mspecs, f, 'er') && isLocked(mspecs, f, 'tand') && isLocked(mspecs, f, 'sigma')).toBe(true);
+      const p = toParams(mspecs, mdefaults, f, none);
+      expect([p.mat, p.er, p.sigma]).toEqual(['ro', 3.55, 4.1e7]);
+      f = pickMaterial(mspecs, library, f, 'mat', CUSTOM);
+      expect(isLocked(mspecs, f, 'er')).toBe(false);
+      expect(f.er).toEqual({ kind: 'quantity', text: '3.55', unit: '' });
+      // wrong class and unknown ids change nothing
+      expect(pickMaterial(mspecs, library, f, 'mat', 'gold')).toBe(f);
+      expect(pickMaterial(mspecs, library, f, 'mat', 'nope')).toBe(f);
+      expect(pickMaterial(mspecs, library, f, 'er', 'ro')).toBe(f);
+    });
+
+    it('loads saved materials with the current library values', () => {
+      const f = pickMaterial(mspecs, library, newForm(mspecs, mdefaults, none), 'mat', 'ro');
+      const saved = JSON.parse(JSON.stringify(toSaved(f)));
+      expect(saved.mat).toEqual({ material: 'ro' });
+      saved.er = { value: '9' };
+      expect(loadSaved(mspecs, library, newForm(mspecs, mdefaults, none), saved)).toEqual(f);
+      const stale = loadSaved(mspecs, library, newForm(mspecs, mdefaults, none), { mat: { material: 'gone' }, metal: { material: 'ro' } });
+      expect(stale).toEqual(newForm(mspecs, mdefaults, none));
+    });
   });
 });

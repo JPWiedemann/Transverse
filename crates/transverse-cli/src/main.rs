@@ -6,7 +6,11 @@
 //! transverse synth <w|d|s|w_total> <target_ohm> [params.json|-] [--phase <deg>] [--solver fem|fd] [--json]
 //! transverse synth w_d <zdiff_ohm> <zcomm_ohm> [params.json|-] [--phase <deg>] [--json]
 //! transverse selftest [--solver fem|fd] [cases.json]          compare against the Python reference cases
+//! transverse materials                                         list the built-in materials
 //! ```
+//!
+//! A material from the list sets the values it controls: `"mat1"` (upper half: er1, tand1), `"mat2"` (lower
+//! half), `"mat_gap"` (custom material beside the trace), `"mat_cond"` (sigma), e.g. `{"mat2": "ro4350b"}`.
 //!
 //! With `"signals": "pair"` the line is a differential pair: `<target_ohm>` is Zdiff, `d` (the pair gap) can be
 //! varied, and `w_d` finds width and gap for Zdiff and Zcomm together.
@@ -31,6 +35,7 @@ const USAGE: &str = "usage:
   transverse synth <w|d|s|w_total> <target_ohm> [params.json|-] [--phase <deg>] [--solver fem|fd] [--json]
   transverse synth w_d <zdiff_ohm> <zcomm_ohm> [params.json|-] [--phase <deg>] [--json]
   transverse selftest [--solver fem|fd] [cases.json]
+  transverse materials
   transverse --version";
 
 fn main() -> ExitCode {
@@ -40,6 +45,7 @@ fn main() -> ExitCode {
         Some("synth") => cmd_synth(&args[1..]),
         Some("compare") => cmd_compare(&args[1..]),
         Some("selftest") => cmd_selftest(&args[1..]),
+        Some("materials") => cmd_materials(),
         Some("--version" | "-V" | "version") => {
             println!("transverse {}", env!("CARGO_PKG_VERSION"));
             Ok(ExitCode::SUCCESS)
@@ -66,7 +72,38 @@ fn read_params(path: Option<&str>) -> Result<PlanarParams, String> {
         Some(p) => std::fs::read_to_string(p).map_err(|e| format!("{p}: {e}"))?,
     };
     let text = if text.trim().is_empty() { "{}".to_string() } else { text };
-    serde_json::from_str(&text).map_err(|e| format!("parameters: {e}"))
+    let mut value: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("parameters: {e}"))?;
+    // the form keys of the materials go into `materials`
+    if let Some(obj) = value.as_object_mut() {
+        for (key, field) in
+            [("mat1", "upper"), ("mat2", "lower"), ("mat_gap", "gap"), ("mat_cond", "conductor")]
+        {
+            if let Some(id) = obj.remove(key) {
+                let m = obj.entry("materials").or_insert_with(|| serde_json::json!({}));
+                if let Some(m) = m.as_object_mut() {
+                    m.insert(field.to_string(), id);
+                }
+            }
+        }
+    }
+    let mut p: PlanarParams = serde_json::from_value(value).map_err(|e| format!("parameters: {e}"))?;
+    p.apply_materials().map_err(|e| format!("parameters: {e}"))?;
+    Ok(p)
+}
+
+/// The built-in materials with their ids.
+fn cmd_materials() -> Result<ExitCode, String> {
+    use transverse_lines::materials::{Properties, library};
+    for m in library() {
+        let values = match m.properties {
+            Properties::Dielectric { er, tand } => format!("er {er}, tan d {tand}"),
+            Properties::Conductor { sigma } => format!("sigma {} MS/m", sigma / 1e6),
+        };
+        let at = m.freq_hz.map(|f| format!(" at {} GHz", f / 1e9)).unwrap_or_default();
+        println!("{:12} {:34} {values}{at}", m.id, m.name);
+        println!("{:12} {}", "", m.source);
+    }
+    Ok(ExitCode::SUCCESS)
 }
 
 fn progress() -> Ctl {

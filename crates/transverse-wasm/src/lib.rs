@@ -82,6 +82,31 @@ pub fn param_specs(line_id: &str) -> Result<String, JsError> {
     json(model(line_id)?.params())
 }
 
+/// The built-in materials (`Material` list: `{id, name, properties: {Dielectric: {er, tand}} | {Conductor:
+/// {sigma}}, freq_hz, source}`), for the material dropdowns of the form.
+#[wasm_bindgen]
+pub fn materials() -> Result<String, JsError> {
+    json(transverse_lines::materials::library())
+}
+
+/// The materials of a class (`"dielectric"`, `"conductor"`) that match a query, best first, and whether "Custom"
+/// matches too: `{custom: bool, ids: [string]}` (the fuzzy search of the desktop app).
+#[wasm_bindgen]
+pub fn material_search(class: &str, query: &str) -> Result<String, JsError> {
+    use transverse_lines::materials::{MaterialClass, custom_matches, search};
+    let class = match class {
+        "dielectric" => MaterialClass::Dielectric,
+        "conductor" => MaterialClass::Conductor,
+        _ => return Err(JsError::new(&format!("unknown material class '{class}'"))),
+    };
+    #[derive(Serialize)]
+    struct Found {
+        custom: bool,
+        ids: Vec<&'static str>,
+    }
+    json(&Found { custom: custom_matches(query), ids: search(class, query).iter().map(|m| m.id).collect() })
+}
+
 /// Default values of all parameters.
 #[wasm_bindgen]
 pub fn defaults(line_id: &str) -> Result<String, JsError> {

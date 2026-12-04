@@ -118,6 +118,25 @@ pub struct PlanarParams {
     pub max_nodes: usize,
     /// Domain extension for open structures [mm], 0 = auto.
     pub margin: f64,
+    /// The materials picked in the form. Their values are already in the number fields above.
+    pub materials: MaterialIds,
+}
+
+/// The ids of the picked materials ([`crate::materials::CUSTOM`]: the numbers as typed).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MaterialIds {
+    pub upper: String,
+    pub lower: String,
+    pub gap: String,
+    pub conductor: String,
+}
+
+impl Default for MaterialIds {
+    fn default() -> Self {
+        let custom = || crate::materials::CUSTOM.to_string();
+        Self { upper: custom(), lower: custom(), gap: custom(), conductor: custom() }
+    }
 }
 
 impl Default for PlanarParams {
@@ -161,6 +180,7 @@ impl Default for PlanarParams {
             richardson: true,
             max_nodes: 600_000,
             margin: 0.0,
+            materials: MaterialIds::default(),
         }
     }
 }

@@ -9,9 +9,9 @@
   import Results from './components/Results.svelte';
   import { Cancelled, Engine } from './lib/engine';
   import * as F from './lib/form';
-  import { lineTypes, loadMeta, paramDefaults, paramSpecs, schematicOf, wavelengthOf } from './lib/meta';
+  import { lineTypes, loadMeta, materialLibrary, searchMaterials, paramDefaults, paramSpecs, schematicOf, wavelengthOf } from './lib/meta';
   import { applyTheme, loadSettings, saveSettings, type FieldMode, type Settings, type Theme, loadTargets } from './lib/settings';
-  import type { AnalysisResult, LineInfo, ParamSet, ParamSpec } from './lib/types';
+  import type { AnalysisResult, LineInfo, Material, ParamSet, ParamSpec } from './lib/types';
   import { parseNumber, type UnitSystem } from './lib/units';
 
   type Tab = 'cross-section' | 'results' | 'field' | 'return-current' | 'loss';
@@ -32,6 +32,7 @@
   let specs = $state<ParamSpec[]>([]);
   let defaults = $state<ParamSet>({});
   let form = $state<F.FormState>({});
+  let library = $state.raw<Material[]>([]);
   let wavelength: F.Wavelength = () => undefined;
   let synthTarget = $state('');
   /** the synthesis target values as typed, one per quantity */
@@ -94,6 +95,7 @@
   onMount(async () => {
     try {
       await loadMeta();
+      library = materialLibrary();
       const first = lineTypes()[0];
       if (!first) throw new Error('no line types in the module');
       selectLine(first);
@@ -124,7 +126,7 @@
     wavelength = wavelengthOf(l.id);
     let f = F.newForm(specs, defaults, wavelength);
     const saved = settings.lines[l.id];
-    f = F.loadSaved(specs, f, saved?.form);
+    f = F.loadSaved(specs, library, f, saved?.form);
     form = f;
     synthTarget = l.synth_targets.some((t) => t.id === saved?.synthTarget) ? saved!.synthTarget! : (l.synth_targets[0]?.id ?? '');
     targetValues = loadTargets(saved, l.synth_targets);
@@ -155,6 +157,7 @@
   const onUnit = (key: string, unit: string) => edit(F.changeUnit(specs, defaults, form, key, unit, wavelength));
   const onFlag = (key: string, value: boolean) => edit({ ...form, [key]: { kind: 'flag', value } });
   const onChoice = (key: string, index: number) => edit({ ...form, [key]: { kind: 'choice', index } });
+  const onMaterial = (key: string, id: string) => edit(F.pickMaterial(specs, library, form, key, id));
 
   function setStatus(text: string, kind: 'info' | 'error' | 'ok' = 'info') {
     status = text;
@@ -282,7 +285,7 @@
   <div class="layout">
     <aside class="side">
       <section class="form" aria-label="Parameters">
-        <ParamForm {specs} {form} {controls} presets={line.presets} onPreset={(p) => edit(F.applyPreset(form, p))} {invalidKey} {collapsed} onToggle={toggleGroup} {onText} {onUnit} {onFlag} {onChoice} />
+        <ParamForm {specs} {form} {controls} presets={line.presets} onPreset={(p) => edit(F.applyPreset(form, p))} {library} {searchMaterials} {invalidKey} {collapsed} onToggle={toggleGroup} {onText} {onUnit} {onFlag} {onChoice} {onMaterial} />
       </section>
       <div class="pinned">
         <Actions

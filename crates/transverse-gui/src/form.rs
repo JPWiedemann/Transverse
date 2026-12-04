@@ -21,6 +21,8 @@ pub enum FieldState {
     },
     Flag(bool),
     Choice(usize),
+    /// The id of the picked material ([`transverse_lines::materials::CUSTOM`]: the values as typed).
+    Material(String),
 }
 
 /// Input error with the offending field.
@@ -63,7 +65,7 @@ fn default_unit(spec: &ParamSpec) -> &'static str {
 }
 
 /// Factor from the displayed unit to the internal one.
-fn factor(spec: &ParamSpec, unit: &str, lambda_mm: Option<f64>) -> Option<f64> {
+pub(crate) fn factor(spec: &ParamSpec, unit: &str, lambda_mm: Option<f64>) -> Option<f64> {
     match spec.kind {
         ParamKind::Length { .. } => units::factor(&LEN_UNITS, unit, lambda_mm),
         ParamKind::Frequency { .. } => units::factor(&FREQ_UNITS, unit, None),
@@ -97,6 +99,7 @@ impl FormState {
             let new = match (spec.kind, v) {
                 (ParamKind::Bool(_), ParamValue::Bool(b)) => FieldState::Flag(b),
                 (ParamKind::Choice(..), ParamValue::Num(i)) => FieldState::Choice(i as usize),
+                (ParamKind::Material { .. }, ParamValue::Text(id)) => FieldState::Material(id),
                 (_, ParamValue::Num(x)) => {
                     let unit = match self.fields.get(spec.key) {
                         Some(FieldState::Quantity { unit, .. }) => unit.clone(),
@@ -137,6 +140,7 @@ impl FormState {
             match f {
                 FieldState::Flag(b) => set.set(k, ParamValue::Bool(*b)),
                 FieldState::Choice(i) => set.set(k, ParamValue::Num(*i as f64)),
+                FieldState::Material(id) => set.set(k, ParamValue::Text(id.clone())),
                 // visibility conditions on a quantity only ask for zero, which is zero in every unit
                 FieldState::Quantity { text, .. } => {
                     if text.trim().replace(',', ".").parse::<f64>() == Ok(0.0) {
@@ -163,6 +167,7 @@ impl FormState {
                 match state {
                     FieldState::Flag(b) => set.set(spec.key, ParamValue::Bool(*b)),
                     FieldState::Choice(i) => set.set(spec.key, ParamValue::Num(*i as f64)),
+                    FieldState::Material(id) => set.set(spec.key, ParamValue::Text(id.clone())),
                     FieldState::Quantity { text, unit } => {
                         if is_lambda(unit) != pass {
                             continue;
@@ -215,14 +220,29 @@ impl FormState {
                     },
                     FieldState::Flag(b) => SavedField { flag: Some(*b), ..Default::default() },
                     FieldState::Choice(i) => SavedField { choice: Some(*i), ..Default::default() },
+                    FieldState::Material(id) => {
+                        SavedField { material: Some(id.clone()), ..Default::default() }
+                    }
                 };
                 (k.to_string(), s)
             })
             .collect()
     }
 
-    /// Restore saved fields; unknown keys, wrong kinds and invalid units are ignored.
+    /// Restore saved fields; unknown keys, wrong kinds and invalid units are ignored. A saved material that is no
+    /// longer in the library is ignored too, and a library material shows its current values.
     pub fn load_saved(&mut self, model: &dyn LineModel, saved: &BTreeMap<String, SavedField>) {
+        self.load_saved_fields(model, saved);
+        for spec in model.params() {
+            if let (ParamKind::Material { .. }, Some(id)) =
+                (spec.kind, saved.get(spec.key).and_then(|s| s.material.clone()))
+            {
+                self.pick_material(model, spec.key, &id);
+            }
+        }
+    }
+
+    fn load_saved_fields(&mut self, model: &dyn LineModel, saved: &BTreeMap<String, SavedField>) {
         for spec in model.params() {
             let Some(s) = saved.get(spec.key) else { continue };
             match (spec.kind, self.fields.get_mut(spec.key)) {
@@ -264,6 +284,8 @@ pub struct SavedField {
     pub flag: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<String>,
 }
 
 #[cfg(test)]

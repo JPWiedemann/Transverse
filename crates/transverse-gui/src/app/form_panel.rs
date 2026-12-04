@@ -119,6 +119,7 @@ impl App {
         let controls = self.form.control_set(&*model);
         let mut preset = None;
         let mut unit_change: Option<(&'static str, String)> = None;
+        let mut pick: Option<(&'static str, String)> = None;
         let busy = self.busy();
 
         // only what the structure uses; a group without such a field is left out
@@ -144,7 +145,9 @@ impl App {
                         .show_unindented(ui, |ui| {
                             let columns = Columns::of(ui);
                             for spec in specs {
-                                ui.horizontal(|ui| self.param_row(ui, columns, spec, &mut unit_change));
+                                ui.horizontal(|ui| {
+                                    self.param_row(ui, columns, spec, &mut unit_change, &mut pick)
+                                });
                             }
                         });
                     if header.header_response.clicked() && !self.collapsed.remove(group) {
@@ -159,6 +162,9 @@ impl App {
         if let Some((key, unit)) = unit_change {
             self.form.change_unit(&*model, key, &unit);
         }
+        if let Some((key, id)) = pick {
+            self.form.pick_material(&*model, key, &id);
+        }
     }
 
     fn param_row(
@@ -167,15 +173,30 @@ impl App {
         columns: Columns,
         spec: &'static ParamSpec,
         unit_change: &mut Option<(&'static str, String)>,
+        pick: &mut Option<(&'static str, String)>,
     ) {
+        if let ParamKind::Material { class, .. } = spec.kind {
+            let Some(FieldState::Material(id)) = self.form.fields.get(spec.key) else { return };
+            let id = id.clone();
+            label_cell(ui, columns, spec.label);
+            self.material_picker(ui, Columns::wide(ui), spec.key, class, &id, pick);
+            return;
+        }
         let options = unit_options(spec);
+        let locked = self.form.locked(&*self.model, spec.key);
         let Some(state) = self.form.fields.get_mut(spec.key) else {
             return;
         };
         match state {
             FieldState::Quantity { text, unit } => {
                 label_cell(ui, columns, spec.label);
-                entry(ui, text);
+                if locked {
+                    ui.add_enabled_ui(false, |ui| entry(ui, text))
+                        .response
+                        .on_disabled_hover_text("Set by the material. Pick \"Custom\" to edit it.");
+                } else {
+                    entry(ui, text);
+                }
                 if options.is_empty() {
                     ui.weak(&*unit);
                 } else {
@@ -208,6 +229,8 @@ impl App {
                         }
                     });
             }
+            // drawn above, before the form is borrowed
+            FieldState::Material(_) => {}
         }
     }
 

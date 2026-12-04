@@ -48,7 +48,9 @@ pub use grid::*;
 pub use ground_split::{GroundCat, Profile, Shares, Split, ground_split};
 pub use matrices::LineMatrices;
 pub use model::PlanarLine;
-pub use params::{Analytic, EtchMode, GapMode, MeshMode, PlanarParams, Signals, WideSide, analytic};
+pub use params::{
+    Analytic, EtchMode, GapMode, MaterialIds, MeshMode, PlanarParams, Signals, WideSide, analytic,
+};
 pub use report::{report, report_fem};
 pub use schematic::{SchematicFlags, schematic};
 pub use section::GROWTH;

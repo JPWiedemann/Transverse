@@ -5,7 +5,21 @@ export type ParamKind =
   | { Frequency: { default_hz: number; unit: string } }
   | { Number: { default: number; unit: string; scale: number } }
   | { Bool: boolean }
-  | { Choice: [string[], number] };
+  | { Choice: [string[], number] }
+  /** a material picked from the library: its id ("custom" for the values as typed) sets the number `fields` */
+  | { Material: { class: MaterialClass; fields: string[] } };
+
+export type MaterialClass = 'dielectric' | 'conductor';
+
+/** A built-in material (`transverse_lines::materials::Material`). */
+export interface Material {
+  id: string;
+  name: string;
+  properties: { Dielectric: { er: number; tand: number } } | { Conductor: { sigma: number } };
+  /** the frequency the values are given at [Hz] */
+  freq_hz: number | null;
+  source: string;
+}
 
 /** Applies when all conditions of one of the alternatives hold (no alternatives: always). */
 export type Visibility = { key: string; value: number; not?: boolean }[][];
@@ -32,7 +46,7 @@ export interface SynthTarget {
 export interface Preset {
   id: string;
   label: string;
-  values: [string, number | boolean][];
+  values: [string, number | boolean | string][];
 }
 
 export interface LineInfo {
@@ -43,7 +57,8 @@ export interface LineInfo {
 }
 
 /** Parameters in internal units (lengths in mm, frequencies in Hz); choices by index. */
-export type ParamSet = Record<string, number | boolean>;
+/** Lengths in mm, frequencies in Hz, choices as their index, materials as their id. */
+export type ParamSet = Record<string, number | boolean | string>;
 
 export interface LossPoint {
   z0: number;
