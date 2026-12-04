@@ -2,7 +2,7 @@
 //! the mesh where the error indicator is large until Z0 has settled (or solve uniform mesh levels, or one
 //! manual mesh). The finite-difference path ([`super::analyze`]) is separate.
 
-use transverse_core::fem::{self, Level, LevelRun, Order};
+use transverse_core::fem::{self, DomainWatch, Level, LevelRun, Order};
 use transverse_core::modes::{CapMatrices, impedance_matrix};
 use transverse_core::quasistatic::GridSource;
 use transverse_core::{Ctl, TvResult};
@@ -12,7 +12,7 @@ use transverse_mesh::Mesh;
 use super::fem_modes::{ModeValues, domain_watch, mode_values};
 use super::{MeshMode, PlanarParams};
 use crate::section_solve::half::{mesh_half, solve_half_mesh};
-use crate::section_solve::{Refinable, SectionSolution, refine_adaptively, solve_mesh};
+use crate::section_solve::{BoundaryShare, Refinable, SectionSolution, refine_adaptively, solve_mesh};
 
 /// Options of the FEM analysis.
 #[derive(Clone, Copy, Debug)]
@@ -131,7 +131,7 @@ struct Finest<T> {
 
 /// Domain extension and mesh levels of an analysis, for whole or half sections: `section(margin)` is what is meshed,
 /// `solve(margin, spec)` meshes and solves it once.
-fn solve_levels<T: Refinable>(
+fn solve_levels<T: Refinable + BoundaryShare>(
     p: &PlanarParams,
     opt: &FemOptions,
     ctl: &Ctl,
@@ -147,7 +147,10 @@ fn solve_levels<T: Refinable>(
         fem::auto_margin_with(p.initial_margin(), opt.tol_pct, ctl, |m| {
             ctl.msg(&format!("Domain size check: margin {m:.3} mm ..."));
             let run = solve(m, &level_spec(p, m, opt.manual, 2.0))?;
-            domain_watch(&run.caps)
+            Ok(DomainWatch {
+                zc: domain_watch(&run.caps)?,
+                boundary: run.payload.boundary_share(&section(m))?,
+            })
         })?
     };
     let (caps, payload, accuracy) = match opt.manual {
