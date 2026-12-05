@@ -3,7 +3,7 @@
 
 import type { SavedForm } from './form';
 import type { UnitSystem } from './loss';
-import type { SynthTarget } from './types';
+import type { Material, SynthTarget } from './types';
 
 export type Theme = 'system' | 'light' | 'dark';
 export type FieldMode = 'e_db_lines' | 'e_db' | 'e_linear' | 'potential' | 'permittivity' | 'mesh';
@@ -33,6 +33,8 @@ export interface Settings {
   /** the groups of the form that are folded away */
   collapsed: string[];
   lines: Record<string, LineSettings>;
+  /** the user's own materials (checked again by the app when loaded) */
+  materials: Material[];
 }
 
 const KEY = 'transverse.settings.v1';
@@ -55,6 +57,7 @@ export function loadSettings(): Settings {
         dbRange: typeof s.dbRange === 'number' && s.dbRange >= 5 && s.dbRange <= 200 ? s.dbRange : 40,
         collapsed: Array.isArray(s.collapsed) ? s.collapsed.filter((g) => typeof g === 'string') : [],
         lines: typeof s.lines === 'object' && s.lines !== null ? migrateLines(s.lines) : {},
+        materials: Array.isArray(s.materials) ? s.materials.filter(isMaterialShape) : [],
       };
     }
   } catch {
@@ -96,7 +99,16 @@ export function migrateLines(lines: Record<string, LineSettings>): Record<string
 }
 
 function defaults(): Settings {
-  return { theme: 'system', units: 'metric', lossFmaxText: '20', lossFmaxUnit: 'GHz', fieldMode: 'e_db_lines', showEq: true, showMesh: false, dbRange: 40, collapsed: [], lines: {} };
+  return { theme: 'system', units: 'metric', lossFmaxText: '20', lossFmaxUnit: 'GHz', fieldMode: 'e_db_lines', showEq: true, showMesh: false, dbRange: 40, collapsed: [], lines: {}, materials: [] };
+}
+
+/** Whether a stored value has the shape of a material (its values are checked by the solver's rules later). */
+function isMaterialShape(m: unknown): m is Material {
+  const x = m as Partial<Material>;
+  return (
+    typeof x === 'object' && x !== null && typeof x.id === 'string' && typeof x.name === 'string' &&
+    typeof x.properties === 'object' && x.properties !== null && typeof x.source === 'string'
+  );
 }
 
 export function saveSettings(s: Settings): void {

@@ -12,6 +12,7 @@
 //!
 //! All lengths in mm, frequency in Hz.
 
+mod dispersion;
 mod fem;
 mod fem_analysis;
 mod fem_field;
@@ -36,6 +37,7 @@ mod structure;
 mod synthesis;
 mod wheeler;
 
+pub use dispersion::{SWEEP_RANGE, dispersive_losses};
 pub use fem::{FemOptions, FemSolution, analyze_fem};
 pub use fem_analysis::{ModeAnalysis, PlanarFemAnalysis, analysis_from_fem, full_analysis_fem};
 pub use fem_field::field_data_fem;
@@ -48,7 +50,9 @@ pub use grid::*;
 pub use ground_split::{GroundCat, Profile, Shares, Split, ground_split};
 pub use matrices::LineMatrices;
 pub use model::PlanarLine;
-pub use params::{Analytic, EtchMode, GapMode, MeshMode, PlanarParams, Signals, WideSide, analytic};
+pub use params::{
+    Analytic, EtchMode, GapMode, MaterialIds, MeshMode, PlanarParams, Signals, WideSide, analytic,
+};
 pub use report::{report, report_fem};
 pub use schematic::{SchematicFlags, schematic};
 pub use section::GROWTH;

@@ -8,6 +8,8 @@ use transverse_core::NP2DB;
 use transverse_core::losses::{FreqResponse, sweep};
 use transverse_core::units::{FREQ_UNITS, UnitSystem, factor, format_g, grid_steps_mm, parse_number};
 
+use transverse_lines::model::DielectricInfo;
+
 use super::legend::{self, LegendEntry};
 use super::nav;
 use crate::theme;
@@ -33,6 +35,8 @@ pub struct LossData<'a> {
     pub units: UnitSystem,
     /// Counts results; the plot resets its bounds when it changes.
     pub generation: u64,
+    /// How the dielectrics change with frequency.
+    pub dielectrics: &'a DielectricInfo,
 }
 
 pub struct LossView {
@@ -148,7 +152,7 @@ impl LossView {
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, data: &LossData<'_>) {
-        let LossData { freq, impedance: (name, z), f_hz, form_f_hz, units, generation } = *data;
+        let LossData { freq, impedance: (name, z), f_hz, form_f_hz, units, generation, dielectrics } = *data;
         let floor = f_hz.max(form_f_hz.unwrap_or(0.0));
         let fmax = self.effective_fmax_hz(floor);
         ui.horizontal(|ui| {
@@ -183,7 +187,10 @@ impl LossView {
                 self.pending = Some(self.full_range_bounds(freq, floor));
             }
         });
-        ui.label(format!("Loss vs frequency ({name} = {z:.2} Ohm; er, tan d constant)"));
+        ui.label(format!("Loss vs frequency ({name} = {z:.2} Ohm; {})", dielectrics.caption()));
+        if let Some(note) = dielectrics.range_note(fmax) {
+            ui.colored_label(theme::of(ui).warn, note);
+        }
 
         let c = curves(freq, fmax);
         let pending = self.pending.take();
@@ -297,6 +304,7 @@ mod tests {
                     view.ui(
                         ui,
                         &LossData {
+                            dielectrics: &transverse_lines::model::DielectricInfo::default(),
                             freq: &m,
                             impedance: ("Z0", 50.0),
                             f_hz: 1e9,

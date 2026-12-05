@@ -5,8 +5,10 @@
     curvesFrom,
     effectiveFmaxHz,
     fmaxHz,
+    dielectricCaption,
     lossAxes,
     readoutText,
+    tableRangeNote,
     sweep,
     yTop,
     type Curves,
@@ -15,6 +17,7 @@
   import { ticks } from '../lib/plot';
   import Plot, { type Geometry, type Tick, type View } from './Plot.svelte';
   import { FREQ_UNITS, formatG, parseNumber } from '../lib/units';
+  import type { DielectricInfo } from '../lib/types';
 
   interface Props {
     engine: Engine;
@@ -33,8 +36,10 @@
     fmaxText: string;
     fmaxUnit: string;
     onFmax: (text: string, unit: string) => void;
+    /** How the dielectrics change with frequency. */
+    dielectrics?: DielectricInfo;
   }
-  let { engine, canSample, generation, mode, impedance, fHz, formFHz, units, fmaxText, fmaxUnit, onFmax }: Props = $props();
+  let { engine, canSample, generation, mode, impedance, fHz, formFHz, units, fmaxText, fmaxUnit, onFmax, dielectrics }: Props = $props();
 
   const floor = $derived(Math.max(fHz, formFHz ?? 0));
   const entryHz = $derived(fmaxHz(fmaxText, fmaxUnit));
@@ -127,7 +132,8 @@
   <button onclick={fit} disabled={!curves} title="keep the frequency range, scale y to the curves in it">Fit</button>
   <button onclick={fullRange} disabled={!curves} title="0 to f max">Full range</button>
 </div>
-<p class="caption">Loss vs frequency ({impedance[0]} = {impedance[1].toFixed(2)} Ohm; er, tan d constant)</p>
+<p class="caption">Loss vs frequency ({impedance[0]} = {impedance[1].toFixed(2)} Ohm; {dielectricCaption(dielectrics)})</p>
+{#if tableRangeNote(dielectrics, fmax)}<p class="warn">{tableRangeNote(dielectrics, fmax)}</p>{/if}
 
 {#if !canSample}
   <p class="hint">The last calculation was cancelled, so there is no result to plot. Press Analyze again.</p>
@@ -193,6 +199,10 @@
   }
   .caption {
     margin: 0 0 6px;
+  }
+  .warn {
+    margin: 0 0 6px;
+    color: var(--warn);
   }
   .line {
     fill: none;
