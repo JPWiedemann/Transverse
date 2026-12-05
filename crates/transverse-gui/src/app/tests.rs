@@ -89,6 +89,10 @@ fn the_side_panel_keeps_its_width() {
     {
         app.form.pick_material(&*model, key, &longest(class));
     }
+    // the solder mask material on an outer layer
+    app.form.fields.insert("upper", FieldState::Flag(false));
+    app.form.fields.insert("mask", FieldState::Flag(true));
+    app.form.pick_material(&*model, "mat_mask", &longest(Dielectric));
     // and a long frequency named next to the values of the dielectrics
     app.form.fields.insert("f", FieldState::Quantity { text: "2450.12345".into(), unit: "MHz".into() });
     let widths = side_widths(&mut app, &ctx);

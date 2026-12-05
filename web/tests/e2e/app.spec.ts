@@ -231,6 +231,36 @@ test('etched flanks: fields follow the choice and zero thickness, and the analys
   expect(errors).toEqual([]);
 });
 
+test('a solder mask on an outer layer: its fields, the sketch and the report', async ({ page }) => {
+  const errors = watchErrors(page);
+  // only an outer layer has one
+  const mask = page.getByLabel('Solder mask', { exact: true });
+  await expect(mask).toHaveCount(0);
+  await page.getByRole('group', { name: 'Presets' }).getByRole('button', { name: 'Microstrip', exact: true }).click();
+  await expect(mask).toBeVisible();
+  await expect(page.locator('#p-mask_t')).toHaveCount(0);
+  await mask.check();
+  await expect(page.locator('#p-mask_t')).toHaveValue('20');
+  await expect(page.locator('#p-er_mask')).toHaveValue('3.8');
+  await page.locator('#p-mask_open').fill('100');
+
+  await analyze(page);
+  await expect(page.locator('.report')).toContainText(
+    'solder mask 20.00 um, conformal, cutout 100.00 um from each signal centre',
+  );
+  await tab(page, 'Cross-section').click();
+  await expect(page.locator('svg.sketch rect[fill="var(--sk-mask)"]').first()).toBeVisible();
+  await expect(page.locator('svg.sketch')).toContainText('cutout');
+  await expect(page.locator('svg.sketch')).toContainText('solder mask');
+
+  // an upper half takes the mask away again
+  await page.getByLabel('Upper half (else air above)').check();
+  await expect(mask).toHaveCount(0);
+  await expect(page.locator('#p-mask_t')).toHaveCount(0);
+  await expect(page.locator('svg.sketch rect[fill="var(--sk-mask)"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
 test('presets set the structure and keep the dimensions', async ({ page }) => {
   const errors = watchErrors(page);
   await page.locator('#p-w').fill('0.5');
@@ -524,7 +554,7 @@ test('own materials are made, picked, kept, exported and deleted in the material
   const names = await dialog.getByRole('listbox', { name: 'All materials' }).getByRole('option').allTextContents();
   expect(names.slice(0, 2)).toEqual(['AGC fastRise FR-27-0040-43F (prepreg)built-in', 'AGC fastRise FR-28-0040-50 (prepreg)built-in']);
   expect(names).toContain('House prepreg');
-  expect(names.indexOf('House prepreg')).toBe(names.indexOf('GaAs (semi-insulating)built-in') + 1);
+  expect(names.indexOf('House prepreg')).toBe(names.indexOf('Generic LPI solder maskbuilt-in') + 1);
   // export downloads the own materials
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export…' }).click();

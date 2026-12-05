@@ -121,12 +121,18 @@ mod tests {
     fn cross_section_tab_renders_every_combination_of_switches() {
         let ctx = egui::Context::default();
         let m = PlanarLine;
-        for mask in 0..32u32 {
+        for bits in 0..64u32 {
             let mut set = m.defaults();
             for (i, k) in ["plane1", "plane2", "fence1", "fence2"].into_iter().enumerate() {
-                set.set(k, ParamValue::Bool(mask & (1 << i) != 0));
+                set.set(k, ParamValue::Bool(bits & (1 << i) != 0));
             }
-            set.set("gap_mode", ParamValue::Num((mask % 3) as f64));
+            set.set("gap_mode", ParamValue::Num((bits % 3) as f64));
+            // an outer layer with a solder mask and its cutout
+            if bits & 32 != 0 {
+                set.set("upper", ParamValue::Bool(false));
+                set.set("mask", ParamValue::Bool(true));
+                set.set("mask_open", ParamValue::Num(0.1));
+            }
             let sch = m.schematic(&set).unwrap();
             frame(&ctx, |ui| cross_section::show(ui, &sch));
             // and in the dark theme
