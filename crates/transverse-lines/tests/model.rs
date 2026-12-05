@@ -87,6 +87,13 @@ fn the_form_shows_only_what_the_structure_uses() {
     let inner = shown(&with(&[("mask", Bool(true))]));
     assert!(mask_fields.iter().all(|k| !inner.contains(k)));
     // the mask group follows the material beside the trace, before the conductor
+    let outer_groups: Vec<&str> = PlanarLine
+        .params()
+        .iter()
+        .filter(|p| is_visible(p.visible_when, &with(&[("upper", Bool(false))])))
+        .map(|p| p.group)
+        .collect();
+    assert!(outer_groups.contains(&"Solder mask"), "the group shows on an outer layer, mask off");
     let groups: Vec<&str> = PlanarLine.params().iter().map(|p| p.group).collect();
     let at = |g: &str| groups.iter().position(|x| *x == g).unwrap();
     assert!(at("Material beside the trace") < at("Solder mask") && at("Solder mask") < at("Conductor"));

@@ -234,9 +234,11 @@ test('etched flanks: fields follow the choice and zero thickness, and the analys
 test('a solder mask on an outer layer: its fields, the sketch and the report', async ({ page }) => {
   const errors = watchErrors(page);
   // only an outer layer has one
-  const mask = page.getByLabel('Solder mask', { exact: true });
+  const mask = page.getByLabel('With solder mask', { exact: true });
   await expect(mask).toHaveCount(0);
   await page.getByRole('group', { name: 'Presets' }).getByRole('button', { name: 'Microstrip', exact: true }).click();
+  // the group is there on an outer layer, with only the switch until the mask is on
+  await expect(page.locator('details', { hasText: 'Solder mask' })).toBeVisible();
   await expect(mask).toBeVisible();
   await expect(page.locator('#p-mask_t')).toHaveCount(0);
   await mask.check();
