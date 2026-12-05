@@ -461,6 +461,7 @@ pub enum SchemColor {
     UpperDielectric,
     LowerDielectric,
     CustomGap,
+    SolderMask,
     Conductor,
     ConductorEdge,
     Signal,

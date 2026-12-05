@@ -155,6 +155,15 @@ fn geometry_lines(w: &mut String, e: &PlanarParams) {
             e.flank_angle_deg()
         );
     }
+    if e.mask {
+        let lies = if e.gap_mode == GapMode::Upper { "conformal" } else { "flat on the filled gap" };
+        let cutout = if e.mask_open > 0.0 {
+            format!("cutout {:.2} um from each signal centre", e.mask_open * 1e3)
+        } else {
+            "no cutout".to_string()
+        };
+        let _ = writeln!(w, "Mask     : solder mask {:.2} um, {lies}, {cutout}", e.mask_t * 1e3);
+    }
     let yn = |on: bool, name: &str| if on { name.to_string() } else { format!("no {name}") };
     let mut parts = Vec::new();
     if !e.upper {
@@ -211,6 +220,9 @@ fn material_parts(e: &PlanarParams) -> Vec<String> {
         let (er, tand) = e.gap_props();
         parts.push(format!("beside the trace {}", material_text(&m.gap, diel(er, tand))));
     }
+    if e.mask {
+        parts.push(format!("mask {}", material_text(&m.mask, diel(e.er_mask, e.tand_mask))));
+    }
     let sigma = format!("{} MS/m", format_g(e.sigma / 1e6));
     parts.push(format!("metal {}", material_text(&m.conductor, sigma)));
     parts
@@ -223,7 +235,7 @@ pub(super) fn geometry_text(p: &PlanarParams) -> Vec<String> {
     s.lines()
         .map(|l| {
             let l = l.trim();
-            ["Geometry : ", "Etching  : ", "Materials: "]
+            ["Geometry : ", "Etching  : ", "Mask     : ", "Materials: "]
                 .iter()
                 .fold(l, |l, p| l.trim_start_matches(p))
                 .to_string()

@@ -82,6 +82,11 @@ impl PlanarParams {
             gap_mode,
             er_gap: get_num(s, "er_gap", d.er_gap)?,
             tand_gap: get_num(s, "tand_gap", d.tand_gap)?,
+            mask: get_flag(s, "mask", d.mask)?,
+            mask_t: get_num(s, "mask_t", d.mask_t)?,
+            mask_open: get_num(s, "mask_open", d.mask_open)?,
+            er_mask: get_num(s, "er_mask", d.er_mask)?,
+            tand_mask: get_num(s, "tand_mask", d.tand_mask)?,
             sigma: get_num(s, "sigma", d.sigma)?,
             rq: get_num(s, "rq", d.rq)?,
             f: get_num(s, "f", d.f)?,
@@ -99,6 +104,7 @@ impl PlanarParams {
                 lower: get_pick(s, "mat2")?,
                 gap: get_pick(s, "mat_gap")?,
                 conductor: get_pick(s, "mat_cond")?,
+                mask: get_pick(s, "mat_mask")?,
             },
         })
     }
@@ -131,6 +137,10 @@ impl PlanarParams {
             ("tand2", self.tand2),
             ("er_gap", self.er_gap),
             ("tand_gap", self.tand_gap),
+            ("mask_t", self.mask_t),
+            ("mask_open", self.mask_open),
+            ("er_mask", self.er_mask),
+            ("tand_mask", self.tand_mask),
             ("sigma", self.sigma),
             ("rq", self.rq),
             ("f", self.f),
@@ -152,6 +162,7 @@ impl PlanarParams {
             ("upper", self.upper),
             ("upper_same", self.upper_same),
             ("side_walls", self.side_walls),
+            ("mask", self.mask),
         ] {
             s.set(k, Bool(v));
         }
@@ -161,9 +172,13 @@ impl PlanarParams {
         s.set("etch", Num(self.etch as usize as f64));
         s.set("etch_wide", Num(self.etch_wide as usize as f64));
         let m = &self.materials;
-        for (k, id) in
-            [("mat1", &m.upper), ("mat2", &m.lower), ("mat_gap", &m.gap), ("mat_cond", &m.conductor)]
-        {
+        for (k, id) in [
+            ("mat1", &m.upper),
+            ("mat2", &m.lower),
+            ("mat_gap", &m.gap),
+            ("mat_cond", &m.conductor),
+            ("mat_mask", &m.mask),
+        ] {
             s.set(k, id.to_value());
         }
         s
@@ -418,6 +433,9 @@ impl LineModel for PlanarLine {
             fence2: flag("fence2", d.fence2)?,
             gap_mode: [GapMode::Upper, GapMode::Lower, GapMode::Custom]
                 [get_choice(p, "gap_mode", 0, 3).ok()?],
+            mask: flag("mask", d.mask)?,
+            // only whether there is a cutout changes the sketch
+            mask_open: if get_num(p, "mask_open", d.mask_open).ok()? > 0.0 { 1.0 } else { 0.0 },
             ..d
         };
         Some(schematic(&SchematicFlags { etched: etched.then_some(wide), ..SchematicFlags::of(&params) }))

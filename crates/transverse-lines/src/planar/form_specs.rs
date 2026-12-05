@@ -9,6 +9,7 @@ const GEO: &str = "Geometry";
 const UP: &str = "Upper half";
 const LO: &str = "Lower half";
 const GAP: &str = "Material beside the trace";
+const MASK: &str = "Solder mask";
 const COND: &str = "Conductor";
 const FREQ: &str = "Frequency / length";
 const MESH: &str = "Mesh";
@@ -35,6 +36,8 @@ const PAIR: Visibility = &[&[is("signals", 1)]];
 const PAIR_COPLANAR: Visibility = &[&[is("signals", 1), is("coplanar", 1)]];
 const SINGLE_COPLANAR: Visibility = &[&[is("signals", 0), is("coplanar", 1)]];
 const UPPER: Visibility = &[&[is("upper", 1)]];
+const OUTER: Visibility = &[&[is("upper", 0)]];
+const MASKED: Visibility = &[&[is("upper", 0), is("mask", 1)]];
 const OWN_UPPER_MATERIAL: Visibility = &[&[is("upper", 1), is("upper_same", 0)]];
 const UPPER_FENCE: Visibility = &[&[is("upper", 1), is("coplanar", 1)]];
 const SIDE_WALLS: Visibility = &[&[is("coplanar", 0), is("upper", 1), is("plane1", 1), is("plane2", 1)]];
@@ -74,10 +77,11 @@ const WIDE_CHOICES: &[&str] = &["bottom", "top"];
 const MESH_CHOICES: &[&str] = &["Auto (target error)", "Manual"];
 
 /// Parameter form of the planar line (defaults equal [`PlanarParams::default`]).
-pub(super) static SPECS: [ParamSpec; 41] = [
+pub(super) static SPECS: [ParamSpec; 47] = [
     spec("signals", "Signals", STRUCTURE, ParamKind::Choice(SIGNAL_CHOICES, 0)),
     spec("coplanar", "Coplanar ground", STRUCTURE, ParamKind::Bool(true)),
     spec("upper", "Upper half (else air above)", STRUCTURE, ParamKind::Bool(true)),
+    when(spec("mask", "Solder mask", STRUCTURE, ParamKind::Bool(false)), OUTER),
     spec("w", "Trace width w", GEO, len(0.3605, "mm")),
     when(spec("d", "Pair gap d (edge to edge)", GEO, len(0.2, "mm")), PAIR),
     when(spec("s", "Gap s", GEO, len(0.11, "mm")), COPLANAR),
@@ -105,6 +109,11 @@ pub(super) static SPECS: [ParamSpec; 41] = [
     when(spec("mat_gap", "Custom material", GAP, material(Dielectric, &["er_gap", "tand_gap"])), CUSTOM_GAP),
     when(spec("er_gap", "er gap (custom)", GAP, num(3.52, "")), CUSTOM_GAP),
     when(spec("tand_gap", "tan d gap (custom)", GAP, num(0.02, "")), CUSTOM_GAP),
+    when(spec("mask_t", "Solder mask thickness", MASK, len(0.020, "µm")), MASKED),
+    when(spec("mask_open", "Mask cutout (from signal centre)", MASK, len(0.0, "µm")), MASKED),
+    when(spec("mat_mask", "Material", MASK, material(Dielectric, &["er_mask", "tand_mask"])), MASKED),
+    when(spec("er_mask", "er mask", MASK, num(3.8, "")), MASKED),
+    when(spec("tand_mask", "tan d mask", MASK, num(0.025, "")), MASKED),
     spec("mat_cond", "Metal", COND, material(Conductor, &["sigma"])),
     spec("sigma", "Conductivity", COND, ParamKind::Number { default: 5.8e7, unit: "MS/m", scale: 1e6 }),
     spec("rq", "Roughness Rq", COND, len(0.0, "µm")),

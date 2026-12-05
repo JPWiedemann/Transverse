@@ -10,7 +10,8 @@
 //! ```
 //!
 //! A material from the list sets the values it controls: `"mat1"` (upper half: er1, tand1), `"mat2"` (lower
-//! half), `"mat_gap"` (custom material beside the trace), `"mat_cond"` (sigma), e.g. `{"mat2": "ro4350b"}`.
+//! half), `"mat_gap"` (custom material beside the trace), `"mat_cond"` (sigma), `"mat_mask"` (solder mask:
+//! er_mask, tand_mask), e.g. `{"mat2": "ro4350b"}`.
 //!
 //! With `"signals": "pair"` the line is a differential pair: `<target_ohm>` is Zdiff, `d` (the pair gap) can be
 //! varied, and `w_d` finds width and gap for Zdiff and Zcomm together.
@@ -75,9 +76,13 @@ fn read_params(path: Option<&str>) -> Result<PlanarParams, String> {
     let mut value: serde_json::Value = serde_json::from_str(&text).map_err(|e| format!("parameters: {e}"))?;
     // the form keys of the materials go into `materials`
     if let Some(obj) = value.as_object_mut() {
-        for (key, field) in
-            [("mat1", "upper"), ("mat2", "lower"), ("mat_gap", "gap"), ("mat_cond", "conductor")]
-        {
+        for (key, field) in [
+            ("mat1", "upper"),
+            ("mat2", "lower"),
+            ("mat_gap", "gap"),
+            ("mat_cond", "conductor"),
+            ("mat_mask", "mask"),
+        ] {
             if let Some(id) = obj.remove(key) {
                 let m = obj.entry("materials").or_insert_with(|| serde_json::json!({}));
                 if let Some(m) = m.as_object_mut() {

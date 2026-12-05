@@ -26,7 +26,7 @@ const CURVE_TOL: [f64; 2] = [1e-3, 1e-2];
 const MAX_SAMPLES: usize = 40;
 
 impl PlanarParams {
-    /// The frequency models of the dielectrics the structure uses (upper, lower, beside the trace); none for
+    /// The frequency models of the dielectrics the structure uses (upper, lower, beside the trace, solder mask); none for
     /// constant ones.
     pub fn dispersive_dielectrics(&self) -> Vec<Dispersion> {
         let e = self.effective();
@@ -37,6 +37,9 @@ impl PlanarParams {
         }
         if e.gap_mode == GapMode::Custom {
             picks.push(&m.gap);
+        }
+        if e.mask {
+            picks.push(&m.mask);
         }
         picks.into_iter().filter_map(|p| p.material().ok().flatten().and_then(|m| m.model())).collect()
     }

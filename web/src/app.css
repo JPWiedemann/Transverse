@@ -32,6 +32,7 @@
   --sk-upper: #e6c97a;
   --sk-lower: #7fb0e6;
   --sk-custom: #93d17f;
+  --sk-mask: #3fa88a;
   --sk-conductor: #d9824f;
   --sk-conductor-edge: #8a4a25;
   --sk-signal: #1f5fbf;
@@ -61,6 +62,7 @@
     --sk-upper: #6e5c28;
     --sk-lower: #2d5c91;
     --sk-custom: #3d6e35;
+    --sk-mask: #1f6b5a;
     --sk-conductor: #a8582c;
     --sk-conductor-edge: #f0b088;
     --sk-signal: #3f88e8;
@@ -89,6 +91,7 @@
   --sk-upper: #6e5c28;
   --sk-lower: #2d5c91;
   --sk-custom: #3d6e35;
+  --sk-mask: #1f6b5a;
   --sk-conductor: #a8582c;
   --sk-conductor-edge: #f0b088;
   --sk-signal: #3f88e8;

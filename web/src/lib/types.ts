@@ -217,6 +217,7 @@ export type SchemColor =
   | 'UpperDielectric'
   | 'LowerDielectric'
   | 'CustomGap'
+  | 'SolderMask'
   | 'Conductor'
   | 'ConductorEdge'
   | 'Signal'

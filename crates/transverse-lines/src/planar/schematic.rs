@@ -1,5 +1,6 @@
 //! Sketch of the CPWG cross-section (not to scale), ported from the Python tool's canvas drawing.
 
+use super::schematic_mask::solder_mask;
 use super::{GapMode, PlanarParams, WideSide};
 use crate::model::{Anchor, SchemColor, SchemItem, Schematic};
 
@@ -20,6 +21,9 @@ pub struct SchematicFlags {
     pub gap_mode: GapMode,
     /// Etched flanks, with the face that is the wide one.
     pub etched: Option<WideSide>,
+    /// Solder mask (only without an upper half), and whether it has a cutout around the signals.
+    pub mask: bool,
+    pub mask_cutout: bool,
 }
 
 impl SchematicFlags {
@@ -38,6 +42,8 @@ impl SchematicFlags {
             fence2: e.fence2,
             gap_mode: e.gap_mode,
             etched: (e.undercut() > 0.0).then_some(e.etch_wide),
+            mask: e.mask,
+            mask_cutout: e.mask && e.mask_open > 0.0,
         }
     }
 }
@@ -114,6 +120,9 @@ pub fn schematic(f: &SchematicFlags) -> Schematic {
         ];
         it.push(SchemItem::Polygon { points, fill });
     };
+    if f.mask {
+        solder_mask(&mut it, f, [x0, x1], [yc, y2], [cx, hw, hd, s]);
+    }
     if f.coplanar {
         copper(&mut it, x0, cx - hw - s, [false, true], Conductor);
         copper(&mut it, cx + hw + s, x1, [true, false], Conductor);
@@ -220,6 +229,7 @@ pub fn schematic(f: &SchematicFlags) -> Schematic {
         (UpperDielectric, "upper dielectric"),
         (LowerDielectric, "lower dielectric"),
         (CustomGap, "custom gap material"),
+        (SolderMask, "solder mask"),
         (Conductor, "conductor"),
         (Signal, "signal conductor"),
     ]
@@ -227,7 +237,7 @@ pub fn schematic(f: &SchematicFlags) -> Schematic {
     .filter(|(col, _)| used(*col))
     .collect();
     // centred: five entries fill the width
-    let left = 16.0 + (5 - entries.len()) as f64 * 69.0;
+    let left = 16.0 + 5usize.saturating_sub(entries.len()) as f64 * 69.0;
     for (i, (col, txt)) in entries.into_iter().enumerate() {
         let lx = left + i as f64 * 138.0;
         rect(&mut it, lx, ly - 6.0, lx + 14.0, ly + 6.0, col, Some(Muted));
@@ -253,6 +263,8 @@ mod tests {
             fence2,
             gap_mode,
             etched: None,
+            mask: false,
+            mask_cutout: false,
         }
     }
 
@@ -262,7 +274,23 @@ mod tests {
 
     #[test]
     fn everything_stays_inside_the_canvas() {
-        let s = schematic(&flags(true, true, true, true, GapMode::Custom));
+        let masked = |pair, gap_mode| SchematicFlags {
+            pair,
+            upper: false,
+            mask: true,
+            mask_cutout: true,
+            ..flags(false, true, false, true, gap_mode)
+        };
+        for f in [
+            flags(true, true, true, true, GapMode::Custom),
+            masked(false, GapMode::Upper),
+            masked(true, GapMode::Lower),
+        ] {
+            inside_the_canvas(&schematic(&f));
+        }
+    }
+
+    fn inside_the_canvas(s: &Schematic) {
         for i in &s.items {
             let (xs, ys): (Vec<f64>, Vec<f64>) = match i {
                 SchemItem::Rect { x0, y0, x1, y1, .. } | SchemItem::Line { x0, y0, x1, y1, .. } => {

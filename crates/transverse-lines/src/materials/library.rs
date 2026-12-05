@@ -58,7 +58,7 @@ const GHZ: f64 = 1e9;
 
 // Dk values of 3.14 are measured data, not an approximation of pi.
 #[allow(clippy::approx_constant)]
-static ENTRIES: [Entry; 88] = [
+static ENTRIES: [Entry; 89] = [
     conductor(
         "copper",
         "Copper",
@@ -971,6 +971,19 @@ static ENTRIES: [Entry; 88] = [
         "AGC RF-10 data sheet (2024-02): Dk and Df read from its graph over frequency (1-11 GHz); the sheet's \
          table gives Dk 10.2 ± 0.3 and Df 0.0025 at 10 GHz. Used for: circuits made smaller by the high Dk (patch \
          and GPS antennas, filters, couplers, power dividers).",
+    ),
+    dielectric(
+        "lpi_mask",
+        "Generic LPI solder mask",
+        3.8,
+        0.025,
+        Some(GHZ),
+        "Generic liquid photoimageable (LPI) solder mask; Dk and Df at 1 GHz. Df 0.020-0.025 at 1 GHz agrees \
+         across sources (Taiyo, Rogers, Tang et al. IPC APEX E39, Barnes et al. IPC APEX E17&S12-2, patent \
+         US20170363958A1); Dk spreads from 3.3 to 4.3 with formulation, colour, method and moisture (Rogers: \
+         typical LPI 3.3-3.8; Taiyo PSR-4000 and Tang's in-line extraction: 4.2-4.3). Moisture raises Dk by up to \
+         9 % and Df as well (Barnes et al.). Use the fab's value when known. Used for: the solder mask over outer \
+         layer traces (coated microstrip and CPWG).",
     ),
     dielectric(
         "fastrise27",

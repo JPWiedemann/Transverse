@@ -28,6 +28,7 @@ pub fn wall_derivative_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> Tv
         er2: 1.0,
         gap_mode: GapMode::Custom,
         er_gap: 1.0,
+        er_mask: 1.0,
         mesh_mode: MeshMode::Auto,
         margin: if sol.margin > 0.0 { sol.margin } else { 1.0 },
         ..p.clone()
