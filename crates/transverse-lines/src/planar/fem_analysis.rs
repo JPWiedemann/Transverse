@@ -1,8 +1,10 @@
 //! Full FEM analysis: Z0 and friends, losses and the ground split (the counterpart of [`super::full_analysis`]).
 
+use transverse_core::dispersive::DispersiveLoss;
 use transverse_core::losses::LossModel;
 use transverse_core::{Ctl, TvResult};
 
+use super::dispersion::dispersive_losses;
 use super::fem::{FemSolution, analyze_fem};
 use super::fem_loss::{loss_models, wall_derivative_fem};
 use super::fem_split::ground_split_fem;
@@ -24,6 +26,8 @@ pub struct PlanarFemAnalysis {
     pub second: Option<ModeAnalysis>,
     /// The matrices per unit length of a pair.
     pub matrices: Option<LineMatrices>,
+    /// The losses of every mode over frequency with dielectrics that change with it (`None`: all constant).
+    pub dispersion: Option<Vec<DispersiveLoss>>,
 }
 
 /// Losses and ground splits for an existing solution.
@@ -37,7 +41,9 @@ pub fn analysis_from_fem(p: &PlanarParams, sol: FemSolution, ctl: &Ctl) -> TvRes
         None => None,
     };
     let matrices = if second.is_some() { Some(LineMatrices::new(&sol, &walls, p.f)?) } else { None };
-    Ok(PlanarFemAnalysis { sol, loss, split, second, matrices })
+    let models: Vec<LossModel> = std::iter::once(loss).chain(second.as_ref().map(|s| s.loss)).collect();
+    let dispersion = dispersive_losses(p, &sol, &models, ctl)?;
+    Ok(PlanarFemAnalysis { sol, loss, split, second, matrices, dispersion })
 }
 
 /// FEM solution, Wheeler conductor loss with the dielectric loss model, and the ground split.

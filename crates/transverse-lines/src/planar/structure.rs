@@ -17,6 +17,7 @@ impl PlanarParams {
         let mut e = self.clone();
         if e.upper_same {
             (e.er1, e.tand1) = (e.er2, e.tand2);
+            e.materials.upper = e.materials.lower.clone();
         }
         if !e.upper {
             (e.er1, e.tand1) = (1.0, 0.0);

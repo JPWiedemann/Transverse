@@ -19,6 +19,8 @@ use transverse_lines::render::raster::{self, FieldMode, Legend, RasterSpec};
 use transverse_lines::{find_model, registry};
 use wasm_bindgen::prelude::*;
 
+mod materials;
+
 fn js_err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
@@ -139,6 +141,7 @@ struct Summary<'a> {
     report: &'a str,
     sheet: &'a transverse_lines::results::ResultSheet,
     accuracy: &'a Option<transverse_core::quasistatic::Accuracy>,
+    dielectrics: &'a transverse_lines::model::DielectricInfo,
     has_field: bool,
 }
 
@@ -218,6 +221,7 @@ impl AnalysisHandle {
             report: &self.analysis.report,
             sheet: &self.analysis.sheet,
             accuracy: &self.analysis.accuracy,
+            dielectrics: &self.analysis.dielectrics,
             has_field: self.analysis.field.is_some(),
         })
     }

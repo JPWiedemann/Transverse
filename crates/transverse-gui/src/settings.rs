@@ -4,6 +4,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use serde::{Deserialize, Serialize};
+use transverse_lines::materials::Material;
 
 use crate::form::SavedField;
 
@@ -28,11 +29,19 @@ pub struct Settings {
     pub lines: BTreeMap<String, LineSettings>,
     /// Frontend view options (field mode, zoom, ...), free-form.
     pub ui: BTreeMap<String, serde_json::Value>,
+    /// The user's own materials (for every line type).
+    pub materials: Vec<Material>,
 }
 
 impl Default for Settings {
     fn default() -> Self {
-        Self { version: VERSION, line_type: String::new(), lines: BTreeMap::new(), ui: BTreeMap::new() }
+        Self {
+            version: VERSION,
+            line_type: String::new(),
+            lines: BTreeMap::new(),
+            ui: BTreeMap::new(),
+            materials: Vec::new(),
+        }
     }
 }
 
