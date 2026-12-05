@@ -105,7 +105,7 @@ mod tests {
         let t = Table::new(vec![row(1e9, 3.6, 0.01), row(1e10, 3.55, 0.01)]);
         let c = curves(&material(Properties::Table(t), None)).unwrap();
         assert_eq!(c.table, Some((1e9, 1e10)));
-        assert!(curves(&material(Properties::Conductor { sigma: 1e7 }, None)).is_none());
+        assert!(curves(&material(Properties::conductor(1e7), None)).is_none());
     }
 
     #[test]

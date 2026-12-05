@@ -2,10 +2,9 @@
 //! equal or not, and what a circuit simulator wants.
 
 use serde::{Deserialize, Serialize};
-use transverse_core::losses::surface_resistance;
+use transverse_core::TvResult;
 use transverse_core::matrix::SymMatrix;
 use transverse_core::modes::{WallDerivative, impedance_matrix};
-use transverse_core::{MU0, TvResult};
 
 use super::FemSolution;
 
@@ -42,14 +41,13 @@ impl LineMatrices {
     /// Of a solution and its metal walls, with the resistance and conductance at `f_hz`.
     pub fn new(sol: &FemSolution, walls: &WallDerivative, f_hz: f64) -> TvResult<Self> {
         let n = sol.caps.signals();
-        let (rs, _) = surface_resistance(f_hz, walls.sigma, walls.rq_mm);
         let omega = 2.0 * std::f64::consts::PI * f_hz;
         let scaled = |m: &SymMatrix, k: f64| SymMatrix::from_fn(n, |i, j| k * m.get(i, j));
         Ok(Self {
             z: impedance_matrix(&sol.caps)?,
             l: sol.caps.inductance()?,
             c: sol.caps.c.clone(),
-            r: scaled(&walls.dl_dn, rs / MU0),
+            r: walls.resistance(f_hz),
             g: scaled(&sol.caps.g_over_omega, omega),
         })
     }

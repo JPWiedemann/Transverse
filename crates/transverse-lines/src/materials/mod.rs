@@ -11,21 +11,26 @@
 //! - values stated at a frequency ([`Material::freq_hz`]) with loss: Djordjevic-Sarkar through that point
 //!   ([`WidebandDebye`], with the material's relaxation band or [`DEFAULT_BAND`]);
 //! - a multi-pole Debye model ([`MultiDebye`]) or a table of measured values ([`Table`]);
-//! - otherwise constant. Conductors are constant.
+//! - otherwise constant. Conductors have a constant conductivity and a permeability (1, a constant, or the
+//!   Landau-Lifshits model of a ferromagnetic metal); a field picks the conductivity, the loss takes the
+//!   permeability from the picked material.
 
 mod curves;
 pub mod draft;
+mod finishes;
 mod library;
 mod paste;
 mod search;
 
 use serde::{Deserialize, Serialize};
 use transverse_core::dielectric::{DEFAULT_BAND, Dispersion, MultiDebye, Table, WidebandDebye};
+use transverse_core::surface::{Metal, Permeability};
 use transverse_core::{TvError, TvResult};
 
 use crate::model::{ParamKind, ParamSet, ParamSpec, ParamValue};
 
 pub use curves::{Curves, PREVIEW_RANGE, curves, notes};
+pub use finishes::{BARE, FINISH_NAMES, FINISHES, Finish, finish};
 pub use library::library;
 pub use paste::{Pasted, parse_table};
 pub use search::{custom_matches, search, search_in, search_sorted};
@@ -60,9 +65,11 @@ pub enum Properties {
     },
     Debye(MultiDebye),
     Table(Table),
-    /// Conductivity [S/m].
+    /// Conductivity [S/m] and relative permeability.
     Conductor {
         sigma: f64,
+        #[serde(default, skip_serializing_if = "Permeability::is_one")]
+        mu: Permeability,
     },
 }
 
@@ -70,6 +77,19 @@ impl Properties {
     /// A dielectric stated as (er, tan d), with the default band.
     pub fn dielectric(er: f64, tand: f64) -> Self {
         Properties::Dielectric { er, tand, band: None }
+    }
+
+    /// A non-magnetic conductor.
+    pub fn conductor(sigma: f64) -> Self {
+        Properties::Conductor { sigma, mu: Permeability::ONE }
+    }
+
+    /// The metal of a conductor (`None` for a dielectric).
+    pub fn metal(&self) -> Option<Metal> {
+        match self {
+            Properties::Conductor { sigma, mu } => Some(Metal::new(*sigma, *mu)),
+            _ => None,
+        }
     }
 
     pub fn class(&self) -> MaterialClass {
@@ -130,7 +150,7 @@ impl Material {
     /// [`REFERENCE_HZ`].
     pub fn values_at(&self, f: Option<f64>) -> Vec<f64> {
         match &self.properties {
-            Properties::Conductor { sigma } => vec![*sigma],
+            Properties::Conductor { sigma, .. } => vec![*sigma],
             Properties::Dielectric { er, tand, .. } if f.is_none() => vec![*er, *tand],
             _ => match self.model() {
                 Some(m) => {
@@ -171,7 +191,11 @@ impl Material {
                 let (a, b) = t.range();
                 format!("table, {} rows, {} to {}", t.rows().len(), ghz(a), ghz(b))
             }
-            Properties::Conductor { sigma } => format!("{} MS/m", format_g(sigma / 1e6)),
+            Properties::Conductor { sigma, mu } => {
+                let mu =
+                    if mu.is_one() { String::new() } else { format!(", mu_r {}", permeability_text(mu)) };
+                format!("{} MS/m{mu}", format_g(sigma / 1e6))
+            }
         }
     }
 
@@ -200,9 +224,12 @@ impl Material {
             }
             Properties::Debye(m) => m.check()?,
             Properties::Table(t) => t.check()?,
-            Properties::Conductor { sigma } => {
+            Properties::Conductor { sigma, mu } => {
                 if !(*sigma > 0.0 && sigma.is_finite()) {
                     return Err("the conductivity must be above 0".into());
+                }
+                if mu.check().is_err() {
+                    return Err("the permeability mu_r must be at least 1".into());
                 }
             }
         }
@@ -221,6 +248,21 @@ impl Material {
             }
         }
         Ok(())
+    }
+}
+
+/// A permeability in a few words: "1", "3", or "5.7 below 2.5 GHz, 1.4 above (Landau-Lifshits, damping 0.22)".
+pub fn permeability_text(mu: &Permeability) -> String {
+    use transverse_core::units::format_g;
+    match mu {
+        Permeability::Constant(m) => format_g(*m),
+        Permeability::LandauLifshits { mu_l, mu_h, f0, damping } => format!(
+            "{} below {} GHz, {} above (Landau-Lifshits, damping {})",
+            format_g(*mu_l),
+            format_g(f0 / 1e9),
+            format_g(*mu_h),
+            format_g(*damping)
+        ),
     }
 }
 
@@ -360,7 +402,7 @@ mod tests {
                 Properties::Dielectric { er, tand, .. } => {
                     assert!((1.0..=100.0).contains(&er) && (0.0..0.1).contains(&tand), "{}", m.id);
                 }
-                Properties::Conductor { sigma } => assert!((1e6..1e8).contains(&sigma), "{}", m.id),
+                Properties::Conductor { sigma, .. } => assert!((1e6..1e8).contains(&sigma), "{}", m.id),
                 _ => {}
             }
             if let Some(f) = m.freq_hz {

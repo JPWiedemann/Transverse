@@ -58,7 +58,7 @@ fn one_signal_gives_the_familiar_values() {
     assert!(close(m.eps_eff, 3.6, 1e-14) && close(m.impedance(), l.z0(), 1e-14));
     // the loss model equals that of the single line: dL/dn = dZ0_air/dn / c
     let dzdn = 1.7e5;
-    let walls = WallDerivative { dl_dn: one(dzdn / C_LIGHT), sigma: 5.8e7, rq_mm: 0.0 };
+    let walls = WallDerivative::bare(one(dzdn / C_LIGHT), 5.8e7, 0.0);
     let loss = mode_loss_model(&caps, m, &walls);
     assert!(close(loss.dzdn, dzdn, 1e-14) && close(loss.g_over_omega, 2.0e-12, 1e-14));
     assert!(unequal().single().is_err());
@@ -114,7 +114,7 @@ fn degenerate_modes_of_a_homogeneous_dielectric_are_even_and_odd() {
 fn the_mode_losses_follow_the_matrix_formulas() {
     let caps = unequal();
     let zc = impedance_matrix(&caps).unwrap();
-    let walls = WallDerivative { dl_dn: sym(4.0e-4, -5.0e-5, 6.0e-4), sigma: 5.8e7, rq_mm: 0.0 };
+    let walls = WallDerivative::bare(sym(4.0e-4, -5.0e-5, 6.0e-4), 5.8e7, 0.0);
     for mode in modes(&caps).unwrap() {
         let p = mode_loss_model(&caps, &mode, &walls).at(1e9);
         let (rs, _) = crate::losses::surface_resistance(1e9, 5.8e7, 0.0);

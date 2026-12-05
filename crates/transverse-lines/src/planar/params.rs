@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::materials::Pick;
+use crate::materials::{BARE, Pick, finish};
 use transverse_core::quasistatic::{FdOptions, MeshSpec};
 use transverse_core::special::k_ratio;
 use transverse_core::{C_LIGHT, TvError, TvResult};
@@ -99,11 +99,24 @@ pub struct PlanarParams {
     pub gap_mode: GapMode,
     pub er_gap: f64,
     pub tand_gap: f64,
+    // solder mask (only on an outer layer, without an upper half; see `mask.rs`)
+    pub mask: bool,
+    /// Thickness of the conformal mask layer [mm].
+    pub mask_t: f64,
+    /// Cutout: no mask within this distance of the centre of each signal conductor [mm] (0: mask everywhere).
+    pub mask_open: f64,
+    /// The surface finish was plated before the mask, so it lies under the mask too (else solder mask over bare
+    /// copper: the finish only in the cutouts).
+    pub finish_under_mask: bool,
+    pub er_mask: f64,
+    pub tand_mask: f64,
     // conductor
     /// Conductivity [S/m].
     pub sigma: f64,
     /// RMS roughness [mm].
     pub rq: f64,
+    /// Surface finish on the exposed copper of an outer layer: an id of [`crate::materials::FINISHES`].
+    pub finish: String,
     // frequency / length
     pub f: f64,
     pub length: f64,
@@ -132,6 +145,7 @@ pub struct MaterialIds {
     pub lower: Pick,
     pub gap: Pick,
     pub conductor: Pick,
+    pub mask: Pick,
 }
 
 impl Default for PlanarParams {
@@ -164,8 +178,15 @@ impl Default for PlanarParams {
             gap_mode: GapMode::Upper,
             er_gap: 3.52,
             tand_gap: 0.02,
+            mask: false,
+            mask_t: 0.020,
+            mask_open: 0.0,
+            finish_under_mask: false,
+            er_mask: 3.8,
+            tand_mask: 0.025,
             sigma: 5.8e7,
             rq: 0.0,
+            finish: BARE.into(),
             f: 1e9,
             length: 100.0,
             mesh_mode: MeshMode::Auto,
@@ -194,7 +215,10 @@ impl PlanarParams {
     /// Wavelength [mm] in the densest dielectric at `f`.
     pub fn wavelength(&self) -> f64 {
         let e = self.effective();
-        let er = e.er1.max(e.er2).max(e.gap_props().0);
+        let mut er = e.er1.max(e.er2).max(e.gap_props().0);
+        if e.mask {
+            er = er.max(e.er_mask);
+        }
         C_LIGHT / (e.f * er.sqrt()) * 1e3
     }
 
@@ -254,6 +278,23 @@ impl PlanarParams {
         if e.gap_props().0 <= 0.0 {
             return Err(TvError::InvalidParam("er_gap must be > 0".into()));
         }
+        if e.mask {
+            if !(e.mask_t.is_finite() && e.mask_t > 0.0) {
+                return Err(TvError::InvalidParam("solder mask thickness must be > 0".into()));
+            }
+            if !(e.mask_open.is_finite() && e.mask_open >= 0.0) {
+                return Err(TvError::InvalidParam("solder mask cutout must be >= 0".into()));
+            }
+            if e.mask_t >= e.h2 {
+                return Err(TvError::InvalidParam("the solder mask must be thinner than h2".into()));
+            }
+            if !(e.er_mask >= 1.0 && e.tand_mask >= 0.0) {
+                return Err(TvError::InvalidParam("solder mask: need er >= 1 and tan d >= 0".into()));
+            }
+        }
+        if finish(&e.finish).is_none() {
+            return Err(TvError::InvalidParam(format!("unknown surface finish '{}'", e.finish)));
+        }
         if e.mesh_mode == MeshMode::Manual && (e.dmin <= 0.0 || e.dmax < e.dmin) {
             return Err(TvError::InvalidParam("manual mesh: need 0 < min cell <= max cell".into()));
         }
@@ -294,7 +335,7 @@ pub struct Analytic {
 pub fn analytic(p: &PlanarParams) -> Option<Analytic> {
     use std::f64::consts::PI;
     let p = p.effective();
-    if p.pair() {
+    if p.pair() || p.mask {
         return None;
     }
     let microstrip = !p.coplanar && !p.plane1 && p.plane2 && p.er1 == 1.0 && p.gap_props().0 == 1.0;

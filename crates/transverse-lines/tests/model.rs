@@ -78,6 +78,37 @@ fn the_form_shows_only_what_the_structure_uses() {
     assert!(strip.contains(&"side_walls") && !strip.contains(&"g"));
     assert!(shown(&with(&[("coplanar", Bool(false)), ("side_walls", Bool(true))])).contains(&"g"));
     assert!(!shown(&with(&[("coplanar", Bool(false)), ("plane1", Bool(false))])).contains(&"side_walls"));
+    // the solder mask exists on an outer layer only; its fields show when it is switched on
+    let mask_fields = ["mask_t", "mask_open", "mat_mask", "er_mask", "tand_mask"];
+    assert!(!all.contains(&"mask") && !open.contains(&"mask_t"));
+    assert!(open.contains(&"mask"));
+    let masked = shown(&with(&[("upper", Bool(false)), ("mask", Bool(true))]));
+    assert!(mask_fields.iter().all(|k| masked.contains(k)));
+    let inner = shown(&with(&[("mask", Bool(true))]));
+    assert!(mask_fields.iter().all(|k| !inner.contains(k)));
+    // the surface finish: where outer copper is exposed, i.e. no mask or a mask with a cutout
+    assert!(!all.contains(&"finish") && open.contains(&"finish") && !masked.contains(&"finish"));
+    let cut = [("upper", Bool(false)), ("mask", Bool(true)), ("mask_open", Num(0.2))];
+    assert!(shown(&with(&cut)).contains(&"finish"));
+    // plated before the mask, it is there without a cutout too; the switch belongs to the mask
+    let under = [("upper", Bool(false)), ("mask", Bool(true)), ("finish_under_mask", Bool(true))];
+    assert!(shown(&with(&under)).contains(&"finish"));
+    assert!(masked.contains(&"finish_under_mask") && !open.contains(&"finish_under_mask"));
+    // it stands right after the metal
+    let keys: Vec<&str> = PlanarLine.params().iter().map(|p| p.key).collect();
+    let pos = |k: &str| keys.iter().position(|x| *x == k).unwrap();
+    assert_eq!(pos("finish"), pos("mat_cond") + 1);
+    // the mask group follows the material beside the trace, before the conductor
+    let outer_groups: Vec<&str> = PlanarLine
+        .params()
+        .iter()
+        .filter(|p| is_visible(p.visible_when, &with(&[("upper", Bool(false))])))
+        .map(|p| p.group)
+        .collect();
+    assert!(outer_groups.contains(&"Solder mask"), "the group shows on an outer layer, mask off");
+    let groups: Vec<&str> = PlanarLine.params().iter().map(|p| p.group).collect();
+    let at = |g: &str| groups.iter().position(|x| *x == g).unwrap();
+    assert!(at("Material beside the trace") < at("Solder mask") && at("Solder mask") < at("Conductor"));
     // synthesis of the gap needs a coplanar ground
     let targets = |set: &ParamSet| -> Vec<&str> {
         PlanarLine.synth_targets().iter().filter(|t| is_visible(t.visible_when, set)).map(|t| t.id).collect()
@@ -365,6 +396,25 @@ fn schematic_follows_the_form_values() {
             .iter()
             .any(|i| matches!(i, SchemItem::Text { text, .. } if text == "no ground plane 1  (air)"))
     );
+    // a solder mask (outer layer only) and its cutout are drawn with their own colour and dimension
+    use transverse_lines::model::SchemColor;
+    let mut outer = m.defaults();
+    outer.set("upper", ParamValue::Bool(false));
+    outer.set("mask", ParamValue::Bool(true));
+    let mask_rects = |s: &transverse_lines::model::Schematic| {
+        s.items.iter().filter(|i| matches!(i, SchemItem::Rect { fill: SchemColor::SolderMask, .. })).count()
+    };
+    let has_text = |s: &transverse_lines::model::Schematic, t: &str| {
+        s.items.iter().any(|i| matches!(i, SchemItem::Text { text, .. } if text == t))
+    };
+    let whole = m.schematic(&outer).unwrap();
+    assert!(mask_rects(&whole) > 0 && has_text(&whole, "solder mask") && !has_text(&whole, "cutout"));
+    outer.set("mask_open", ParamValue::Num(0.1));
+    let cut = m.schematic(&outer).unwrap();
+    assert!(mask_rects(&cut) > mask_rects(&whole) && has_text(&cut, "cutout"));
+    // with an upper half the mask switch draws nothing
+    set.set("mask", ParamValue::Bool(true));
+    assert_eq!(mask_rects(&m.schematic(&set).unwrap()), 0);
     // wrong kinds give no sketch instead of a panic
     set.set("fence2", ParamValue::Num(1.0));
     assert!(m.schematic(&set).is_none());

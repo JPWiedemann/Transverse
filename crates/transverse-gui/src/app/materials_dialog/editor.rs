@@ -56,6 +56,17 @@ impl MaterialsDialog {
                     ui.weak("MS/m");
                 });
                 field_error(ui, "sigma");
+                let hint = match draft.mu_model {
+                    Some(model) if draft.mu.trim().is_empty() => {
+                        format!("{}; a number replaces it", materials::permeability_text(&model))
+                    }
+                    _ => "relative, constant; empty: 1".to_string(),
+                };
+                row(ui, "Permeability", &mut |ui| {
+                    ui.add(TextEdit::singleline(&mut draft.mu).hint_text("1").desired_width(110.0));
+                    ui.weak(&hint);
+                });
+                field_error(ui, "mu");
             }
         }
         row(ui, "Notes", &mut |ui| {
@@ -110,8 +121,9 @@ impl MaterialsDialog {
                 let at = m.freq_hz.map_or("any frequency".into(), |f| format!("{} GHz", format_g(f / 1e9)));
                 line(ui, "Given at", at);
             }
-            Properties::Conductor { sigma } => {
-                line(ui, "Conductivity", format!("{} MS/m", format_g(*sigma / 1e6)))
+            Properties::Conductor { sigma, mu } => {
+                line(ui, "Conductivity", format!("{} MS/m", format_g(*sigma / 1e6)));
+                line(ui, "Permeability", materials::permeability_text(mu));
             }
             _ => line(ui, "Model", m.summary()),
         }

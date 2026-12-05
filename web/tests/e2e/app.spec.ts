@@ -231,6 +231,88 @@ test('etched flanks: fields follow the choice and zero thickness, and the analys
   expect(errors).toEqual([]);
 });
 
+test('a solder mask on an outer layer: its fields, the sketch and the report', async ({ page }) => {
+  const errors = watchErrors(page);
+  // only an outer layer has one
+  const mask = page.getByLabel('With solder mask', { exact: true });
+  await expect(mask).toHaveCount(0);
+  await page.getByRole('group', { name: 'Presets' }).getByRole('button', { name: 'Microstrip', exact: true }).click();
+  // the group is there on an outer layer, with only the switch until the mask is on
+  await expect(page.locator('details', { hasText: 'Solder mask' })).toBeVisible();
+  await expect(mask).toBeVisible();
+  await expect(page.locator('#p-mask_t')).toHaveCount(0);
+  await mask.check();
+  await expect(page.locator('#p-mask_t')).toHaveValue('20');
+  await expect(page.locator('#p-er_mask')).toHaveValue('3.8');
+  await page.locator('#p-mask_open').fill('100');
+
+  await analyze(page);
+  await expect(page.locator('.report')).toContainText(
+    'solder mask 20.00 um, conformal, cutout 100.00 um from each signal centre',
+  );
+  await tab(page, 'Cross-section').click();
+  await expect(page.locator('svg.sketch rect[fill="var(--sk-mask)"]').first()).toBeVisible();
+  await expect(page.locator('svg.sketch')).toContainText('cutout');
+  await expect(page.locator('svg.sketch')).toContainText('solder mask');
+
+  // an upper half takes the mask away again
+  await page.getByLabel('Upper half (else air above)').check();
+  await expect(mask).toHaveCount(0);
+  await expect(page.locator('#p-mask_t')).toHaveCount(0);
+  await expect(page.locator('svg.sketch rect[fill="var(--sk-mask)"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a surface finish on exposed copper: the field, the sketch, the loss split and the nickel', async ({ page }) => {
+  const errors = watchErrors(page);
+  const finish = page.locator('#p-finish');
+  // an inner layer has no exposed copper
+  await expect(finish).toHaveCount(0);
+  await page.getByRole('group', { name: 'Presets' }).getByRole('button', { name: 'Microstrip', exact: true }).click();
+  await expect(finish).toBeVisible();
+  await finish.selectOption({ label: 'ENIG' });
+  await tab(page, 'Cross-section').click();
+  await expect(page.locator('svg.sketch [fill="var(--sk-finish)"]').first()).toBeVisible();
+  await expect(page.locator('svg.sketch')).toContainText('surface finish');
+  // a mask without cutout covers all of it: the field goes, and comes back with a cutout
+  await page.getByLabel('With solder mask', { exact: true }).check();
+  await expect(finish).toHaveCount(0);
+  await page.locator('#p-mask_open').fill('50');
+  await expect(finish).toBeVisible();
+  // plated before the mask, the finish lies under it too: also without a cutout
+  await page.locator('#p-mask_open').fill('0');
+  await expect(finish).toHaveCount(0);
+  await page.getByLabel('Finish under the mask too').check();
+  await expect(finish).toBeVisible();
+  await page.getByLabel('Finish under the mask too').uncheck();
+  await page.getByLabel('With solder mask', { exact: true }).uncheck();
+
+  await page.locator('#p-f').fill('10');
+  await analyze(page);
+  await expect(page.locator('.description')).toContainText('finish ENIG');
+  await tab(page, 'Results').click();
+  await expect(page.getByText('on finished faces', { exact: true })).toBeVisible();
+  await tab(page, 'Loss vs f').click();
+  await expect(page.locator('path.line.finish')).toBeVisible();
+  await expect(page.locator('.legend')).toContainText('on finished faces');
+
+  // the nickel's permeability is shown; an own metal takes a constant one
+  await page.getByRole('button', { name: 'Materials…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Materials' });
+  await dialog.getByRole('tab', { name: 'Metals' }).click();
+  await dialog.getByRole('option', { name: 'Electroless nickel (Ni-P, ENIG)' }).click();
+  await expect(dialog).toContainText('5.7 below 2.5 GHz, 1.4 above');
+  await dialog.getByRole('button', { name: 'New metal' }).click();
+  await dialog.getByLabel('Permeability').fill('0.5');
+  await dialog.getByLabel('Name').fill('Magnetic thing');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('the permeability mu_r must be at least 1')).toBeVisible();
+  await dialog.getByLabel('Permeability').fill('3');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("Saved 'Magnetic thing'.")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('presets set the structure and keep the dimensions', async ({ page }) => {
   const errors = watchErrors(page);
   await page.locator('#p-w').fill('0.5');
@@ -524,7 +606,7 @@ test('own materials are made, picked, kept, exported and deleted in the material
   const names = await dialog.getByRole('listbox', { name: 'All materials' }).getByRole('option').allTextContents();
   expect(names.slice(0, 2)).toEqual(['AGC fastRise FR-27-0040-43F (prepreg)built-in', 'AGC fastRise FR-28-0040-50 (prepreg)built-in']);
   expect(names).toContain('House prepreg');
-  expect(names.indexOf('House prepreg')).toBe(names.indexOf('GaAs (semi-insulating)built-in') + 1);
+  expect(names.indexOf('House prepreg')).toBe(names.indexOf('Generic LPI solder maskbuilt-in') + 1);
   // export downloads the own materials
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export…' }).click();

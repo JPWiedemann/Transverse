@@ -9,13 +9,15 @@ use transverse_geom::{
     ConductorId, CrossSection, GROUND, Item, Material, MaterialId, Paint, SIGNAL, Shape, Tag,
 };
 
-use super::{C_BND, C_COP, C_F1, C_F2, C_PL1, C_PL2, C_SIG, PlanarParams, WideSide};
+use super::{C_BND, C_COP, C_F1, C_F2, C_PL1, C_PL2, C_SIG, GapMode, PlanarParams, SolderMask, WideSide};
 
 /// Materials of a cross-section, by index.
 pub const MAT_AIR: MaterialId = 0;
 pub const MAT_UPPER: MaterialId = 1;
 pub const MAT_LOWER: MaterialId = 2;
 pub const MAT_GAP: MaterialId = 3;
+/// Only in a section with a solder mask.
+pub const MAT_MASK: MaterialId = 4;
 
 /// A dielectric layer across the whole width.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -66,6 +68,8 @@ pub struct Stackup {
     pub bottom_plane: Option<f64>,
     pub wall_x: f64,
     pub walls: Vec<WallSpan>,
+    /// Solder mask on the top copper layer (material [`MAT_MASK`]).
+    pub mask: Option<SolderMask>,
 }
 
 impl CopperLayer {
@@ -93,7 +97,7 @@ impl Stackup {
     }
 
     /// The geometry for the mesher, in the box `domain = [x0, x1, y0, y1]` (grounded). Painting order is the
-    /// precedence where pieces coincide: dielectrics, walls, planes, coplanar ground, traces.
+    /// precedence where pieces coincide: dielectrics, solder mask, walls, planes, coplanar ground, traces.
     pub fn cross_section(&self, domain: [f64; 4]) -> CrossSection {
         self.section(domain, false)
     }
@@ -127,6 +131,11 @@ impl Stackup {
         }
         let mut items: Vec<Item> =
             slabs.iter().chain(&fills).map(|s| diel(Shape::rect(x0, s.y0, x1, s.y1), s.material)).collect();
+        if let (Some(mask), Some(layer)) = (&self.mask, self.layers.last()) {
+            // the copper of the whole structure decides where the mask lies, also in one half of it
+            let full = [if half { -x1 } else { x0 }, x1];
+            items.extend(mask.shapes(layer, full, [x0, x1]).into_iter().map(|s| diel(s, MAT_MASK)));
+        }
         for side in [-self.wall_x, self.wall_x].into_iter().filter(|&side| !half || side > 0.0) {
             for w in &self.walls {
                 items.push(cond(Shape::segment([side, w.y0], [side, w.y1]), GROUND, w.tag));
@@ -186,12 +195,15 @@ impl PlanarParams {
     pub fn stackup(&self) -> Stackup {
         let p = self.effective();
         let (er_gap, tand_gap) = p.gap_props();
-        let materials = vec![
+        let mut materials = vec![
             Material { er: 1.0, tand: 0.0 },
             Material { er: p.er1, tand: p.tand1 },
             Material { er: p.er2, tand: p.tand2 },
             Material { er: er_gap, tand: tand_gap },
         ];
+        if p.mask {
+            materials.push(Material { er: p.er_mask, tand: p.tand_mask });
+        }
         let (ytop, ybot) = (p.t + p.h1, -p.h2);
         let outer = p.trace_half_width();
         let traces = if p.pair() {
@@ -239,6 +251,11 @@ impl PlanarParams {
             bottom_plane: p.plane2.then_some(ybot),
             wall_x: p.wall_x(),
             walls,
+            mask: p.mask.then_some(SolderMask {
+                t: p.mask_t,
+                cutout: p.mask_open,
+                flat: p.gap_mode != GapMode::Upper,
+            }),
         }
     }
 }

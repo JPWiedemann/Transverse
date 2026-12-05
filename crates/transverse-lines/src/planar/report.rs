@@ -6,7 +6,7 @@ use super::{
     EtchMode, GapMode, GroundCat, LineMatrices, PlanarAnalysis, PlanarFemAnalysis, PlanarParams, Shares,
     Split, WideSide, analytic,
 };
-use crate::materials::Pick;
+use crate::materials::{Pick, finish};
 use transverse_core::losses::LossModel;
 use transverse_core::units::format_g;
 use transverse_core::{C_LIGHT, NP2DB, guided_wavelength_mm, phase_deg};
@@ -155,6 +155,20 @@ fn geometry_lines(w: &mut String, e: &PlanarParams) {
             e.flank_angle_deg()
         );
     }
+    if e.mask {
+        let lies = if e.gap_mode == GapMode::Upper { "conformal" } else { "flat on the filled gap" };
+        let cutout = if e.mask_open > 0.0 {
+            format!("cutout {:.2} um from each signal centre", e.mask_open * 1e3)
+        } else {
+            "no cutout".to_string()
+        };
+        let over = if e.finish_under_mask && finish(&e.finish).is_some_and(|f| !f.is_bare()) {
+            ", over the finish"
+        } else {
+            ""
+        };
+        let _ = writeln!(w, "Mask     : solder mask {:.2} um, {lies}, {cutout}{over}", e.mask_t * 1e3);
+    }
     let yn = |on: bool, name: &str| if on { name.to_string() } else { format!("no {name}") };
     let mut parts = Vec::new();
     if !e.upper {
@@ -211,8 +225,19 @@ fn material_parts(e: &PlanarParams) -> Vec<String> {
         let (er, tand) = e.gap_props();
         parts.push(format!("beside the trace {}", material_text(&m.gap, diel(er, tand))));
     }
+    if e.mask {
+        parts.push(format!("mask {}", material_text(&m.mask, diel(e.er_mask, e.tand_mask))));
+    }
     let sigma = format!("{} MS/m", format_g(e.sigma / 1e6));
     parts.push(format!("metal {}", material_text(&m.conductor, sigma)));
+    if let Some(f) = finish(&e.finish).filter(|f| !f.is_bare()) {
+        let on = if e.mask && e.finish_under_mask {
+            "on the copper, under the mask too"
+        } else {
+            "on the exposed copper"
+        };
+        parts.push(format!("finish {} ({}) {on}", f.name, f.summary()));
+    }
     parts
 }
 
@@ -223,7 +248,7 @@ pub(super) fn geometry_text(p: &PlanarParams) -> Vec<String> {
     s.lines()
         .map(|l| {
             let l = l.trim();
-            ["Geometry : ", "Etching  : ", "Materials: "]
+            ["Geometry : ", "Etching  : ", "Mask     : ", "Materials: "]
                 .iter()
                 .fold(l, |l, p| l.trim_start_matches(p))
                 .to_string()
@@ -275,6 +300,22 @@ fn mode_lines(w: &mut String, p: &PlanarParams, z: &str, sol: &Lumped, loss: &Lo
     let _ = writeln!(w, "R'              = {:8.4} Ohm/mm", lo.r * 1e-3);
     let _ = writeln!(w, "G'              = {:8.5} mS/mm", lo.g * 1e3 * 1e-3);
     let _ = writeln!(w, "Conductor loss  = {ac:8.5} dB/mm  ({:.4} dB/in)", ac * 25.4);
+    if loss.finish.is_some() {
+        let af = lo.alpha_c_finish * to_db_mm;
+        let _ = writeln!(
+            w,
+            "  on finished   = {af:8.5} dB/mm  ({:.4} dB/in), Rs {:.3} mOhm/sq",
+            af * 25.4,
+            lo.rs_finish * 1e3
+        );
+        let _ = writeln!(
+            w,
+            "  on bare copper= {:8.5} dB/mm  ({:.4} dB/in), Rs {:.3} mOhm/sq",
+            ac - af,
+            (ac - af) * 25.4,
+            lo.rs * 1e3
+        );
+    }
     let _ = writeln!(w, "Dielectric loss = {ad:8.5} dB/mm  ({:.4} dB/in)", ad * 25.4);
     let _ = writeln!(w, "Total loss      = {tot:8.5} dB/mm  ({:.4} dB/in)", tot * 25.4);
     let _ = writeln!(

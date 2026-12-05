@@ -102,8 +102,12 @@ export function controlSet(defaults: ParamSet, form: FormState): ParamSet {
     if (f.kind === 'flag') set[k] = f.value;
     else if (f.kind === 'choice') set[k] = f.index;
     else if (f.kind === 'material') set[k] = f.id;
-    // visibility conditions on a quantity only ask for zero, which is zero in every unit
-    else if (parseNumber(f.text) === 0) set[k] = 0;
+    // visibility conditions on a quantity only ask whether it is zero, which a number is or is not in every
+    // unit: the typed number stands for the value
+    else {
+      const v = parseNumber(f.text);
+      if (v !== undefined) set[k] = v;
+    }
   }
   return set;
 }

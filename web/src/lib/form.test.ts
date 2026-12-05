@@ -80,6 +80,12 @@ describe('form', () => {
     expect(shown('18')).toBe(true);
     expect(shown('')).toBe(true);
     expect(shown('abc')).toBe(true);
+    // a field whose default is zero: a typed number other than zero counts as typed
+    const fromZero = (text: string) => {
+      f[key] = { kind: 'quantity', text, unit: 'mm' };
+      return isVisible(nonzero, controlSet({ ...defaults, [key]: 0 }, f));
+    };
+    expect([fromZero('50'), fromZero('0'), fromZero('abc')]).toEqual([true, false, false]);
   });
 
   it('does not let a hidden field block, and presets keep the other fields', () => {

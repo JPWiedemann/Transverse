@@ -73,7 +73,7 @@ impl FormState {
         };
         match class {
             MaterialClass::Dielectric => Some(Properties::dielectric(value(fields[0])?, value(fields[1])?)),
-            MaterialClass::Conductor => Some(Properties::Conductor { sigma: value(fields[0])? }),
+            MaterialClass::Conductor => Some(Properties::conductor(value(fields[0])?)),
         }
     }
 
@@ -282,7 +282,7 @@ mod tests {
         let m = PlanarLine;
         let f = FormState::new(&m);
         assert_eq!(f.typed_properties(&m, "mat2"), Some(Properties::dielectric(3.66, 0.02)));
-        assert_eq!(f.typed_properties(&m, "mat_cond"), Some(Properties::Conductor { sigma: 5.8e7 }));
+        assert_eq!(f.typed_properties(&m, "mat_cond"), Some(Properties::conductor(5.8e7)));
         assert_eq!(f.typed_properties(&m, "w"), None);
     }
 }

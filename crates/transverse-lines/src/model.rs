@@ -461,8 +461,11 @@ pub enum SchemColor {
     UpperDielectric,
     LowerDielectric,
     CustomGap,
+    SolderMask,
     Conductor,
     ConductorEdge,
+    /// The surface finish on the copper.
+    Finish,
     Signal,
     Text,
     Muted,

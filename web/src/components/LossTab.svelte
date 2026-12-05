@@ -153,6 +153,7 @@
     {#snippet children(geo)}
       {#if curves}
         <path d={path(geo, curves.conductor)} class="line conductor" />
+        {#if curves.finish}<path d={path(geo, curves.finish)} class="line finish" />{/if}
         <path d={path(geo, curves.dielectric)} class="line dielectric" />
         <path d={path(geo, curves.total)} class="line total" />
       {/if}
@@ -163,8 +164,8 @@
     {/snippet}
     {#snippet overlay(geo)}
       <g transform="translate({geo.left + 8} {geo.top + 8})" class="legend">
-        <rect width="112" height="58" rx="3" />
-        {#each [['Conductor', 'conductor', 2], ['Dielectric', 'dielectric', 2], ['Total', 'total', 2.6]] as [name, cls, w], i}
+        <rect width={curves?.finish ? 176 : 112} height={curves?.finish ? 75 : 58} rx="3" />
+        {#each [['Conductor', 'conductor', 2], ...(curves?.finish ? [['on finished faces', 'finish', 2]] : []), ['Dielectric', 'dielectric', 2], ['Total', 'total', 2.6]] as [name, cls, w], i}
           <line x1="8" x2="34" y1={14 + i * 17} y2={14 + i * 17} class="line {cls}" style:stroke-width={w} />
           <text x="42" y={14 + i * 17} dominant-baseline="central">{name}</text>
         {/each}
@@ -211,6 +212,10 @@
   }
   .conductor {
     stroke: var(--c-conductor);
+  }
+  .finish {
+    stroke: var(--c-conductor);
+    stroke-dasharray: 5 3;
   }
   .dielectric {
     stroke: var(--c-dielectric);

@@ -40,6 +40,8 @@ export interface Curves {
   conductor: number[];
   dielectric: number[];
   total: number[];
+  /** the part of the conductor loss on faces with a surface finish; null without a finish */
+  finish: number[] | null;
 }
 
 /** Rows of `SAMPLE_COLUMNS` per frequency -> curves in dB/mm. */
@@ -47,8 +49,10 @@ export function curvesFrom(freqsHz: number[], data: Float64Array): Curves {
   const n = SAMPLE_COLUMNS.length;
   const ic = SAMPLE_COLUMNS.indexOf('alpha_c');
   const id = SAMPLE_COLUMNS.indexOf('alpha_d');
+  const ifin = SAMPLE_COLUMNS.indexOf('alpha_c_finish');
   const toDbMm = NP2DB / 1000;
-  const out: Curves = { f: [], conductor: [], dielectric: [], total: [] };
+  const finish: number[] = [];
+  const out: Curves = { f: [], conductor: [], dielectric: [], total: [], finish: null };
   freqsHz.forEach((f, k) => {
     const c = (data[k * n + ic] ?? 0) * toDbMm;
     const d = (data[k * n + id] ?? 0) * toDbMm;
@@ -56,7 +60,9 @@ export function curvesFrom(freqsHz: number[], data: Float64Array): Curves {
     out.conductor.push(c);
     out.dielectric.push(d);
     out.total.push(c + d);
+    finish.push((data[k * n + ifin] ?? 0) * toDbMm);
   });
+  if (finish.some((v) => v > 0)) out.finish = finish;
   return out;
 }
 
@@ -78,11 +84,13 @@ export function readoutText(row: ArrayLike<number>, fGhz: number, units: UnitSys
   const toDbMm = NP2DB / 1000;
   const ac = (row[SAMPLE_COLUMNS.indexOf('alpha_c')] ?? 0) * toDbMm;
   const ad = (row[SAMPLE_COLUMNS.indexOf('alpha_d')] ?? 0) * toDbMm;
+  const af = (row[SAMPLE_COLUMNS.indexOf('alpha_c_finish')] ?? 0) * toDbMm;
   const { k, kOther, other } = lossAxes(units);
   const u1 = units === 'metric' ? 'dB/mm' : 'dB/in';
   const v = (name: string, dbMm: number) =>
     `${name}: ${(dbMm * k).toFixed(5)} ${u1} (${(dbMm * kOther).toFixed(4)} ${other})`;
-  return `f = ${formatG(fGhz)} GHz    ${v('Conductor', ac)}    ${v('Dielectric', ad)}    ${v('Total', ac + ad)}`;
+  const fin = af > 0 ? `    ${v('of it on finished faces', af)}` : '';
+  return `f = ${formatG(fGhz)} GHz    ${v('Conductor', ac)}${fin}    ${v('Dielectric', ad)}    ${v('Total', ac + ad)}`;
 }
 
 /** What the loss plot says of the dielectrics (port of `DielectricInfo::caption`). */

@@ -35,7 +35,7 @@ fn every_model_round_trips_through_its_draft() {
         named(Properties::Dielectric { er: 3.4, tand: 0.01, band: Some([1e6, 1e11]) }, Some(2.4e9)),
         named(Properties::Debye(debye), None),
         named(Properties::Table(table), None),
-        named(Properties::Conductor { sigma: 4.1e7 }, None),
+        named(Properties::conductor(4.1e7), None),
     ] {
         let d = Draft::of(&m);
         assert_eq!(d.to_material(std::slice::from_ref(&m)).unwrap(), m, "{:?}", d.model);
@@ -83,7 +83,32 @@ fn errors_name_their_field_and_row() {
     let mut m = Draft::new("user:4".into(), MaterialClass::Conductor, None);
     assert_eq!(m.sigma, "58");
     m.name = "Plated copper".into();
-    assert_eq!(m.to_material(&[]).unwrap().properties, Properties::Conductor { sigma: 5.8e7 });
+    assert_eq!(m.to_material(&[]).unwrap().properties, Properties::conductor(5.8e7));
+    // with a constant permeability, and a bad one
+    m.mu = "3".into();
+    let mu = |m: &Draft| match m.to_material(&[]).unwrap().properties {
+        Properties::Conductor { mu, .. } => mu,
+        _ => unreachable!(),
+    };
+    assert_eq!(mu(&m), Permeability::Constant(3.0));
+    assert_eq!(field(Draft { mu: "0.5".into(), ..m.clone() }), "mu");
+    assert_eq!(field(Draft { mu: "x".into(), ..m.clone() }), "mu");
+}
+
+#[test]
+fn a_frequency_dependent_permeability_is_kept_until_a_value_is_typed() {
+    let nickel = crate::materials::find("nickel_p").unwrap();
+    let mut d = duplicate(nickel, &[]);
+    assert!(d.mu.is_empty() && d.mu_model.is_some());
+    let kept = d.to_material(&[]).unwrap();
+    assert_eq!(kept.properties, nickel.properties);
+    d.mu = "2".into();
+    let typed = d.to_material(&[]).unwrap();
+    assert_eq!(typed.properties.metal().unwrap().mu, Permeability::Constant(2.0));
+    // round trip of a constant permeability
+    let own = named(Properties::Conductor { sigma: 1e7, mu: Permeability::Constant(4.0) }, None);
+    assert_eq!(Draft::of(&own).mu, "4");
+    assert_eq!(Draft::of(&own).to_material(&[]).unwrap(), own);
 }
 
 #[test]

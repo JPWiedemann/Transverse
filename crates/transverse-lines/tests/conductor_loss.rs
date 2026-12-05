@@ -11,122 +11,21 @@
 //! which holds `2^(2 pi / b - 1) - 1` times as much as the disc inside it. Etched flanks give other angles than
 //! 90 degrees, a different one at the wide and at the narrow face.
 
-use std::collections::HashMap;
-
-use transverse_core::fem::{FemInput, Order, corner_gradients};
+use transverse_core::fem::{Order, corner_gradients};
 use transverse_core::matrix::SymMatrix;
-use transverse_core::modes::CapMatrices;
+use transverse_core::modes::{CapMatrices, WallDerivative, mode_loss_model};
 use transverse_core::{C_LIGHT, Ctl, EPS0, MU0};
 use transverse_geom::{CrossSection, Item, Material, Paint, Shape, SizeSpec};
 use transverse_lines::planar::{
-    C_BND, EtchMode, FemSolution, PlanarParams, Signals, WideSide, analyze, analyze_fem, loss_models_fem,
-    wheeler_dzdn, wheeler_dzdn_fem,
+    EtchMode, Faces, FemSolution, PlanarParams, Signals, WideSide, analyze, analyze_fem, loss_models_fem,
+    surface_dl_dn, surface_integral, wheeler_dzdn, wheeler_dzdn_fem,
 };
 use transverse_lines::section_solve::{InputData, SectionSolution, refine_adaptively, solve_mesh};
-use transverse_mesh::Mesh;
 
-/// Impedance of free space [Ohm].
-const ETA0: f64 = 376.730_313;
-
-/// `dZ0_air/dn` [Ohm/m] from the air solution `sol`, with the corners handled analytically within `r0` [mm].
-/// The grounded box far from an open structure is no conductor and is left out.
+/// `dZ0_air/dn` [Ohm/m] from the surface current of the air solution `sol` (of one signal: `c dL/dn`), with the
+/// corners handled analytically within `r0` [mm] ([`surface_dl_dn`]).
 fn from_surface_current(p: &PlanarParams, sol: &FemSolution, r0: f64) -> f64 {
-    let m = &sol.mesh;
-    let (er, tand) = (vec![1.0; m.tris.len()], vec![0.0; m.tris.len()]);
-    let edge_cond: Vec<([u32; 2], u8)> =
-        m.edges.iter().map(|e| ([e.a.min(e.b), e.a.max(e.b)], e.id)).collect();
-    let inp = FemInput {
-        pts: &m.pts,
-        tris: &m.tris,
-        er: &er,
-        tand: &tand,
-        node_cond: &m.node_cond,
-        edge_cond: &edge_cond,
-    };
-    let grad = corner_gradients(&inp, &sol.edges, &sol.v0).unwrap();
-    // the corners of the copper, at the trace edges and, with a coplanar ground, at the gap edges: each with the
-    // exponent `2 pi / b - 1` of the integral of E^2 around it
-    let flank = std::f64::consts::PI * p.flank_angle_deg() / 180.0;
-    let wide = if p.etch_wide == WideSide::Bottom { 0.0 } else { 1.0 };
-    let stack = p.stackup();
-    let corners: Vec<([f64; 2], f64)> = [0.0, 1.0]
-        .into_iter()
-        .flat_map(|f| {
-            // the angle inside the copper: the flank angle at the wide face, its supplement at the narrow one
-            let inside = if p.undercut() == 0.0 {
-                std::f64::consts::FRAC_PI_2
-            } else if f == wide {
-                flank
-            } else {
-                std::f64::consts::PI - flank
-            };
-            let exponent = 2.0 * std::f64::consts::PI / (2.0 * std::f64::consts::PI - inside) - 1.0;
-            stack.copper_edges_x_at(f).into_iter().map(move |x| ([x, f * p.t], exponent))
-        })
-        .collect();
-    let outside_and_discs = surface_integral(m, &grad, &corners, r0, Some(C_BND));
-    let scale = ETA0 * EPS0 * EPS0 / (sol.c0 * sol.c0);
-    scale * outside_and_discs
-}
-
-/// `integral(E_n^2 ds)` [V^2/m] over the conductor edges of the mesh (without those tagged `skip`), from the
-/// corner gradients `grad`. Within `r0` [mm] of the `corners` (position and exponent) the integral of the power law
-/// there is used.
-fn surface_integral(
-    m: &Mesh,
-    grad: &[[[f64; 2]; 3]],
-    corners: &[([f64; 2], f64)],
-    r0: f64,
-    skip: Option<u8>,
-) -> f64 {
-    let tags: HashMap<(u32, u32), u8> =
-        m.edges.iter().map(|e| ((e.a.min(e.b), e.a.max(e.b)), e.tag)).collect();
-    // the nearest corner: its distance and exponent
-    let to_corner = |q: [f64; 2]| {
-        corners
-            .iter()
-            .map(|(c, e)| ((q[0] - c[0]).hypot(q[1] - c[1]), *e))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .unwrap()
-    };
-
-    // the integral far from the corners, and what the discs around them hold
-    let (mut outside, mut discs) = (0.0, 0.0);
-    for (k, t) in m.tris.iter().enumerate() {
-        for i in 0..3 {
-            let (a, b) = ((i + 1) % 3, (i + 2) % 3);
-            let Some(&tag) = tags.get(&(t[a].min(t[b]), t[a].max(t[b]))) else { continue };
-            if Some(tag) == skip {
-                continue;
-            }
-            let (pa, pb) = (m.pts[t[a] as usize], m.pts[t[b] as usize]);
-            let length = (pa[0] - pb[0]).hypot(pa[1] - pb[1]);
-            // E^2 over the part u0..u1 of the edge, in V^2/m: the field is linear along it, so Simpson is exact
-            let part = |u0: f64, u1: f64| {
-                let squared = |u: f64| {
-                    let g = [0, 1].map(|c| grad[k][a][c] + u * (grad[k][b][c] - grad[k][a][c]));
-                    g[0] * g[0] + g[1] * g[1]
-                };
-                // V/mm and mm: a factor of 1000 to V/m and m
-                (u1 - u0) * length / 6.0
-                    * (squared(u0) + 4.0 * squared(0.5 * (u0 + u1)) + squared(u1))
-                    * 1000.0
-            };
-            // the part of the edge farther than `r` from every corner (along an edge at a corner the distance
-            // is linear)
-            let ((ra, ea), (rb, eb)) = (to_corner(pa), to_corner(pb));
-            let beyond = |r: f64| match (ra >= r, rb >= r) {
-                (true, true) => part(0.0, 1.0),
-                (false, false) => 0.0,
-                (false, true) => part((r - ra) / (rb - ra), 1.0),
-                (true, false) => part(0.0, (r - ra) / (rb - ra)),
-            };
-            outside += beyond(r0);
-            let exponent = if ra < rb { ea } else { eb };
-            discs += (beyond(r0) - beyond(2.0 * r0)) / (2f64.powf(exponent) - 1.0);
-        }
-    }
-    outside + discs
+    C_LIGHT * surface_dl_dn(p, sol, Faces::All, r0).unwrap().get(0, 0)
 }
 
 #[test]
@@ -202,8 +101,7 @@ fn wheeler_with_etched_flanks_agrees_with_the_integral_of_the_surface_current() 
     }
 }
 
-/// Pairs, both modes. The integral takes the metal around both traces while the current is that of one, so each
-/// trace has half of it. The grid cannot solve pairs.
+/// Pairs, both modes, from the matrix of the integral. The grid cannot solve pairs.
 #[test]
 fn wheeler_of_both_modes_of_a_pair_agrees_with_the_integral_of_the_surface_current() {
     let base = PlanarParams { signals: Signals::Pair, w: 0.2, s: 0.2, d: 0.15, ..PlanarParams::default() };
@@ -223,8 +121,10 @@ fn wheeler_of_both_modes_of_a_pair_agrees_with_the_integral_of_the_surface_curre
         let air = analyze_fem(&fine, &fine.fem_options(), &Ctl::new()).unwrap();
         let sol = analyze_fem(&p, &p.fem_options(), &Ctl::new()).unwrap();
         let losses = loss_models_fem(&p, &sol, &Ctl::new()).unwrap();
+        let dl = surface_dl_dn(&p, &air, Faces::All, 0.5e-3).unwrap();
+        let walls = WallDerivative::bare(dl, p.sigma, 0.0);
         for (k, loss) in losses.iter().enumerate() {
-            let reference = from_surface_current(&p, &air.in_mode(k), 0.5e-3) / 2.0;
+            let reference = mode_loss_model(&air.caps, &air.modes[k].mode, &walls).dzdn;
             let mode = air.modes[k].kind.key();
             println!(
                 "{name:28} {mode:4}: integral {reference:.0}, FEM {:.0} ({:+.2e})",
@@ -356,7 +256,7 @@ fn the_resistance_matrix_of_unequal_traces_agrees_with_the_integral_of_the_surfa
             fine.solved.v0[0].iter().zip(&fine.solved.v0[1]).map(|(a, b)| v[0] * a + v[1] * b).collect();
         let grad = corner_gradients(&inp, &fine.solved.edges, &potential).unwrap();
         // the box is metal here: its top and bottom are the planes
-        let integral = surface_integral(&fine.mesh, &grad, &corners, 0.5e-3, None);
+        let integral = surface_integral(&fine.mesh, &[grad], &corners, 0.5e-3, |_, _, _, _| true).get(0, 0);
         let current: Vec<f64> = caps.c0.mul_vec(&v).iter().map(|q| C_LIGHT * q).collect();
         let wheeler = dl.form(&current, &current);
         let reference = MU0 * (C_LIGHT * EPS0).powi(2) * integral;
