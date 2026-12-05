@@ -101,7 +101,7 @@ mod tests {
     #[test]
     fn substrings_digits_and_subsequences_are_found() {
         assert_eq!(ids(Dielectric, "4450")[0], "ro4450f");
-        assert_eq!(ids(Dielectric, "prepreg"), ["ro4450f"]);
+        assert_eq!(ids(Dielectric, "megtron 7 prepreg 1078")[0], "megtron7_pp1078");
         assert_eq!(ids(Dielectric, "rt588")[0], "rt5880");
         assert_eq!(ids(Dielectric, "rgrs 4003"), ["ro4003c"]);
         assert_eq!(ids(Dielectric, "dur 5880")[0], "rt5880");
@@ -139,9 +139,16 @@ mod tests {
             source: String::new(),
         };
         let all: Vec<&Material> = std::iter::once(&own).chain(library()).collect();
-        let found = search_in(all.iter().copied(), Dielectric, "prepreg");
+        let found = search_in(all.iter().copied(), Dielectric, "prepreg 1080");
         let names: Vec<&str> = found.iter().map(|m| m.name.as_str()).collect();
-        assert_eq!(names, ["House prepreg 1080", "Rogers RO4450F (prepreg)"]);
+        assert_eq!(
+            names,
+            [
+                "House prepreg 1080",
+                "Isola FR408HR prepreg 1080, 65.5 % resin",
+                "Isola 370HR prepreg 1080, 66 % resin"
+            ]
+        );
         assert!(search_in(all.iter().copied(), Conductor, "house").is_empty());
     }
 }

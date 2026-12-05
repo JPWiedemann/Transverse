@@ -440,7 +440,7 @@ test('a library material fills and locks its fields, and custom keeps the values
   await expect(page.getByRole('listbox', { name: 'Materials' })).toBeVisible();
   // Custom, then the materials by name; built-in ones are tagged
   await expect(listed.first()).toHaveText('Custom');
-  expect((await listed.allTextContents()).slice(1, 3)).toEqual(['AGC TLY-5built-in', 'Airbuilt-in']);
+  expect((await listed.allTextContents()).slice(1, 3)).toEqual(['AGC fastRise FR-27-0040-43F (prepreg)built-in', 'AGC fastRise FR-28-0040-50 (prepreg)built-in']);
   await mat2.fill('4003');
   await expect(listed).toHaveText(['Rogers RO4003Cbuilt-in', 'Save as material…', 'Manage materials…']);
   await mat2.press('Enter');
@@ -522,9 +522,9 @@ test('own materials are made, picked, kept, exported and deleted in the material
   await expect(dialog.getByText("Saved 'House prepreg'.")).toBeVisible();
   // own and built-in materials in one list, by name; only the built-in ones are marked
   const names = await dialog.getByRole('listbox', { name: 'All materials' }).getByRole('option').allTextContents();
-  expect(names.slice(0, 2)).toEqual(['AGC TLY-5built-in', 'Airbuilt-in']);
+  expect(names.slice(0, 2)).toEqual(['AGC fastRise FR-27-0040-43F (prepreg)built-in', 'AGC fastRise FR-28-0040-50 (prepreg)built-in']);
   expect(names).toContain('House prepreg');
-  expect(names.indexOf('House prepreg')).toBe(names.indexOf('FR-4 (generic)built-in') + 1);
+  expect(names.indexOf('House prepreg')).toBe(names.indexOf('GaAs (semi-insulating)built-in') + 1);
   // export downloads the own materials
   const download = page.waitForEvent('download');
   await dialog.getByRole('button', { name: 'Export…' }).click();

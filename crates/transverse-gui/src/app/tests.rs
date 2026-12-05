@@ -282,10 +282,13 @@ fn the_material_dialog_sorts_own_and_built_in_materials_together() {
     };
     let all = names("");
     let house = all.iter().position(|n| n == "house prepreg").unwrap();
-    assert_eq!(all.first().map(String::as_str), Some("AGC TLY-5"));
+    assert_eq!(all.first().map(String::as_str), Some("AGC fastRise FR-27-0040-43F (prepreg)"));
     assert_eq!(all.last().map(String::as_str), Some("Zeta core"));
     assert!(all[house - 1].as_str() < "house" && all[house + 1].to_lowercase().as_str() > "house", "{all:?}");
-    assert_eq!(names("prepreg"), ["house prepreg", "Rogers RO4450F (prepreg)"]);
+    // equal matches keep the order by name, own and built-in mixed
+    let prepregs = names("prepreg");
+    assert!(prepregs.iter().any(|n| n == "house prepreg") && prepregs.iter().any(|n| n.contains("RO4450F")));
+    assert!(prepregs.windows(2).all(|p| p[0].to_lowercase() <= p[1].to_lowercase()), "{prepregs:?}");
 }
 
 /// Every dielectric model has its editor and a preview, and none of them moves the dialog.
