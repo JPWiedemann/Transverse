@@ -12,6 +12,7 @@ pub mod modes;
 pub mod postproc;
 pub mod quasistatic;
 pub mod special;
+pub mod surface;
 pub mod synthesis;
 pub mod synthesis2;
 pub mod units;

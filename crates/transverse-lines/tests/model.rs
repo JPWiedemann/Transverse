@@ -86,6 +86,14 @@ fn the_form_shows_only_what_the_structure_uses() {
     assert!(mask_fields.iter().all(|k| masked.contains(k)));
     let inner = shown(&with(&[("mask", Bool(true))]));
     assert!(mask_fields.iter().all(|k| !inner.contains(k)));
+    // the surface finish: where outer copper is exposed, i.e. no mask or a mask with a cutout
+    assert!(!all.contains(&"finish") && open.contains(&"finish") && !masked.contains(&"finish"));
+    let cut = [("upper", Bool(false)), ("mask", Bool(true)), ("mask_open", Num(0.2))];
+    assert!(shown(&with(&cut)).contains(&"finish"));
+    // it stands right after the metal
+    let keys: Vec<&str> = PlanarLine.params().iter().map(|p| p.key).collect();
+    let pos = |k: &str| keys.iter().position(|x| *x == k).unwrap();
+    assert_eq!(pos("finish"), pos("mat_cond") + 1);
     // the mask group follows the material beside the trace, before the conductor
     let outer_groups: Vec<&str> = PlanarLine
         .params()

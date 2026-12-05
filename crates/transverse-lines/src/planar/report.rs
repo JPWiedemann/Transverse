@@ -6,7 +6,7 @@ use super::{
     EtchMode, GapMode, GroundCat, LineMatrices, PlanarAnalysis, PlanarFemAnalysis, PlanarParams, Shares,
     Split, WideSide, analytic,
 };
-use crate::materials::Pick;
+use crate::materials::{Pick, finish};
 use transverse_core::losses::LossModel;
 use transverse_core::units::format_g;
 use transverse_core::{C_LIGHT, NP2DB, guided_wavelength_mm, phase_deg};
@@ -225,6 +225,9 @@ fn material_parts(e: &PlanarParams) -> Vec<String> {
     }
     let sigma = format!("{} MS/m", format_g(e.sigma / 1e6));
     parts.push(format!("metal {}", material_text(&m.conductor, sigma)));
+    if let Some(f) = finish(&e.finish).filter(|f| !f.is_bare()) {
+        parts.push(format!("finish {} ({}) on the exposed copper", f.name, f.summary()));
+    }
     parts
 }
 
@@ -287,6 +290,22 @@ fn mode_lines(w: &mut String, p: &PlanarParams, z: &str, sol: &Lumped, loss: &Lo
     let _ = writeln!(w, "R'              = {:8.4} Ohm/mm", lo.r * 1e-3);
     let _ = writeln!(w, "G'              = {:8.5} mS/mm", lo.g * 1e3 * 1e-3);
     let _ = writeln!(w, "Conductor loss  = {ac:8.5} dB/mm  ({:.4} dB/in)", ac * 25.4);
+    if loss.finish.is_some() {
+        let af = lo.alpha_c_finish * to_db_mm;
+        let _ = writeln!(
+            w,
+            "  on finished   = {af:8.5} dB/mm  ({:.4} dB/in), Rs {:.3} mOhm/sq",
+            af * 25.4,
+            lo.rs_finish * 1e3
+        );
+        let _ = writeln!(
+            w,
+            "  on bare copper= {:8.5} dB/mm  ({:.4} dB/in), Rs {:.3} mOhm/sq",
+            ac - af,
+            (ac - af) * 25.4,
+            lo.rs * 1e3
+        );
+    }
     let _ = writeln!(w, "Dielectric loss = {ad:8.5} dB/mm  ({:.4} dB/in)", ad * 25.4);
     let _ = writeln!(w, "Total loss      = {tot:8.5} dB/mm  ({:.4} dB/in)", tot * 25.4);
     let _ = writeln!(

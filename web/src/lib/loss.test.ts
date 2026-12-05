@@ -27,7 +27,7 @@ describe('loss helpers', () => {
 
   it('converts samples to dB/mm', () => {
     // one row: only alpha_c = 1 Np/m and alpha_d = 2 Np/m matter
-    const row = new Float64Array(9);
+    const row = new Float64Array(10);
     row[2] = 1;
     row[3] = 2;
     const c = curvesFrom([1e9], row);
@@ -36,10 +36,15 @@ describe('loss helpers', () => {
     expect(c.total[0]).toBeCloseTo((3 * NP2DB) / 1000, 15);
     expect(yTop(c.total)).toBeCloseTo((1.05 * 3 * NP2DB) / 1000, 15);
     expect(yTop([])).toBe(1);
+    expect(c.finish).toBeNull();
+    // with a finish: its part of the conductor loss, and in the readout
+    row[9] = 0.5;
+    expect(curvesFrom([1e9], row).finish?.[0]).toBeCloseTo((0.5 * NP2DB) / 1000, 15);
+    expect(readoutText(row, 1, 'metric')).toContain('of it on finished faces: ');
   });
 
   it('leads the readout with the unit of the selected system', () => {
-    const row = new Float64Array(9);
+    const row = new Float64Array(10);
     row[2] = 100;
     row[3] = 50;
     const total = (150 * NP2DB) / 1000;

@@ -8,13 +8,14 @@
 use std::sync::OnceLock;
 
 use transverse_core::dielectric::{Table, TableRow};
+use transverse_core::surface::Permeability;
 
 use super::{Material, Properties};
 
 /// The values of a library entry, in a form a `static` can hold.
 enum Values {
-    /// Conductivity [S/m].
-    Conductor(f64),
+    /// Conductivity [S/m] and permeability.
+    Conductor(f64, Permeability),
     /// er and tan d (at the entry's frequency, if it has one).
     Dielectric(f64, f64),
     /// Rows of (frequency [Hz], er, tan d).
@@ -31,7 +32,17 @@ struct Entry {
 }
 
 const fn conductor(id: &'static str, name: &'static str, sigma: f64, source: &'static str) -> Entry {
-    Entry { id, name, values: Values::Conductor(sigma), freq_hz: None, source }
+    Entry { id, name, values: Values::Conductor(sigma, Permeability::ONE), freq_hz: None, source }
+}
+
+const fn magnetic(
+    id: &'static str,
+    name: &'static str,
+    sigma: f64,
+    mu: Permeability,
+    source: &'static str,
+) -> Entry {
+    Entry { id, name, values: Values::Conductor(sigma, mu), freq_hz: None, source }
 }
 
 const fn dielectric(
@@ -58,7 +69,7 @@ const GHZ: f64 = 1e9;
 
 // Dk values of 3.14 are measured data, not an approximation of pi.
 #[allow(clippy::approx_constant)]
-static ENTRIES: [Entry; 89] = [
+static ENTRIES: [Entry; 93] = [
     conductor(
         "copper",
         "Copper",
@@ -115,6 +126,40 @@ static ENTRIES: [Entry; 89] = [
         "Resistivity of the pure metal at 20 °C (CRC handbook: 53.4 nΩ·m). Co-fired paste conducts 2 to 4 times \
          worse: for a fired conductor, make an own material from the maker's sheet resistance. Used for: \
          conductors of HTCC packages, Mo-Mn metallisation of ceramics.",
+    ),
+    magnetic(
+        "nickel_p",
+        "Electroless nickel (Ni-P, ENIG)",
+        1.55e7,
+        Permeability::LandauLifshits { mu_l: 5.7, mu_h: 1.4, f0: 2.5e9, damping: 0.22 },
+        "Effective values fitted to measured ENIG lines (10 MHz to 40 GHz) by Shlepnev and McMorrow, \"Nickel \
+         characterization for interconnect analysis\", IEEE EMC 2011: sigma 1.55e7 S/m with a Landau-Lifshits \
+         permeability, 5.7 below the resonance at 2.5 GHz and 1.4 above it, damping 0.22 f0; the values only \
+         hold as a set, and were fitted on one board. Plating data give mid-phosphorus Ni-P a far higher \
+         resistivity (40 to 110 µΩ·cm; Cullen et al.: 55 to 90) and a permeability near 1: make an own material \
+         for that view. Used for: the nickel barrier of ENIG and ENEPIG finishes.",
+    ),
+    conductor(
+        "palladium",
+        "Palladium",
+        9.35e6,
+        "Resistivity of pure palladium, 10.7 µΩ·cm (H. Holden, \"Palladium as a final finish\", I-Connect007, \
+         2022); no value for the electroless Pd-P deposit was found. At the 0.05 to 0.3 µm of ENEPIG it hardly \
+         changes the loss. Used for: the palladium layer of ENEPIG.",
+    ),
+    conductor(
+        "solder_sncu",
+        "Lead-free solder SnCu (SN100C)",
+        7.7e6,
+        "Data sheet of SN100C (Sn-Cu-Ni-Ge, Nihon Superior / DKL Metals): 0.13 µΩ·m by the four-terminal \
+         method; SAC305 is about 0.13 µΩ·m too. Used for: lead-free HASL finishes, solder joints.",
+    ),
+    conductor(
+        "solder_snpb",
+        "Tin-lead solder Sn63Pb37",
+        6.9e6,
+        "Nathan Trotter Sn63/Pb37 data sheet: 144 nΩ·m (the DKL Metals sheet gives 0.17 µΩ·m, Cullen et al. \
+         17 µΩ·cm for Sn60Pb40). Used for: tin-lead HASL finishes, solder joints.",
     ),
     dielectric(
         "air",
@@ -1017,7 +1062,7 @@ pub fn library() -> &'static [Material] {
                 id: e.id.into(),
                 name: e.name.into(),
                 properties: match e.values {
-                    Values::Conductor(sigma) => Properties::Conductor { sigma },
+                    Values::Conductor(sigma, mu) => Properties::Conductor { sigma, mu },
                     Values::Dielectric(er, tand) => Properties::dielectric(er, tand),
                     Values::Table(rows) => Properties::Table(Table::new(
                         rows.iter().map(|&[f, er, tand]| TableRow { f, er, tand }).collect(),

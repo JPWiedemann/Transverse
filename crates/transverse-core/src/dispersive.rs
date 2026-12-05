@@ -129,7 +129,16 @@ mod tests {
     use crate::dielectric::{MultiDebye, Pole};
 
     fn base() -> LossModel {
-        LossModel { z0: 50.0, eeff: 3.0, g_over_omega: 1e-12, dzdn: 1e6, sigma: 5.8e7, rq_mm: 0.0 }
+        LossModel {
+            z0: 50.0,
+            eeff: 3.0,
+            g_over_omega: 1e-12,
+            dzdn: 1e6,
+            sigma: 5.8e7,
+            rq_mm: 0.0,
+            mu: crate::surface::Permeability::ONE,
+            finish: None,
+        }
     }
 
     #[test]

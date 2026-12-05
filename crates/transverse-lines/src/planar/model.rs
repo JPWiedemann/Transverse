@@ -54,6 +54,7 @@ impl PlanarParams {
             return Err(TvError::InvalidParam("max_nodes must be a positive integer".into()));
         }
         let signals = [Signals::Single, Signals::Pair][get_choice(s, "signals", 0, 2)?];
+        let finish = materials::FINISHES[get_choice(s, "finish", 0, materials::FINISHES.len())?].id.into();
         Ok(Self {
             signals,
             d: get_num(s, "d", d.d)?,
@@ -99,6 +100,7 @@ impl PlanarParams {
             richardson: d.richardson,
             max_nodes: max_nodes as usize,
             margin: get_num(s, "margin", d.margin)?,
+            finish,
             materials: MaterialIds {
                 upper: get_pick(s, "mat1")?,
                 lower: get_pick(s, "mat2")?,
@@ -171,6 +173,8 @@ impl PlanarParams {
         s.set("mesh_mode", Num(self.mesh_mode as usize as f64));
         s.set("etch", Num(self.etch as usize as f64));
         s.set("etch_wide", Num(self.etch_wide as usize as f64));
+        let finish = materials::FINISHES.iter().position(|f| f.id == self.finish).unwrap_or(0);
+        s.set("finish", Num(finish as f64));
         let m = &self.materials;
         for (k, id) in [
             ("mat1", &m.upper),
@@ -436,6 +440,9 @@ impl LineModel for PlanarLine {
             mask: flag("mask", d.mask)?,
             // only whether there is a cutout changes the sketch
             mask_open: if get_num(p, "mask_open", d.mask_open).ok()? > 0.0 { 1.0 } else { 0.0 },
+            finish: materials::FINISHES[get_choice(p, "finish", 0, materials::FINISHES.len()).ok()?]
+                .id
+                .into(),
             ..d
         };
         Some(schematic(&SchematicFlags { etched: etched.then_some(wide), ..SchematicFlags::of(&params) }))

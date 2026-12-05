@@ -19,8 +19,9 @@ import {
   material_summary,
   materials_export,
   materials_import,
+  permeability_text,
 } from '../../pkg/transverse_wasm.js';
-import type { Material, MaterialClass, MaterialCurves, MaterialProperties } from './types';
+import type { Material, MaterialClass, MaterialCurves, MaterialProperties, Permeability } from './types';
 
 export type Model = 'Constant' | 'Wideband' | 'Debye' | 'Table';
 export type WidebandEntry = 'Point' | 'Parameters';
@@ -61,6 +62,10 @@ export interface Draft {
   row_unit: string;
   /** conductivity in MS/m */
   sigma: string;
+  /** constant relative permeability of a metal (empty: 1, or `mu_model` when there is one) */
+  mu: string;
+  /** a frequency-dependent permeability the material came with; kept while `mu` is empty */
+  mu_model: Permeability | null;
 }
 
 /** An error of the draft, with the field it belongs to ('' for the material as a whole). */
@@ -110,6 +115,9 @@ export const nextId = (own: Material[]): string => material_next_id(js(own));
 
 /** A short description of the values ("er 3.66, tan d 0.0037 at 10 GHz", "table, 5 rows, ..."). */
 export const summary = (m: Material): string => material_summary(js(m));
+
+/** A metal's permeability in a few words (1 when it has none). */
+export const permeabilityText = (mu: Permeability | undefined): string => permeability_text(js(mu ?? { Constant: 1 }));
 
 /** er and tan d over frequency, null for a metal. */
 export const curves = (m: Material): MaterialCurves | null => JSON.parse(material_curves(js(m))) as MaterialCurves | null;

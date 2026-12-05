@@ -18,7 +18,7 @@ interface Job {
 }
 
 /** Column order of the rows returned by `sample` (see transverse-wasm `SAMPLE_COLUMNS`). */
-export const SAMPLE_COLUMNS = ['z0', 'beta', 'alpha_c', 'alpha_d', 'r', 'g', 'rs', 'krough', 'delta'] as const;
+export const SAMPLE_COLUMNS = ['z0', 'beta', 'alpha_c', 'alpha_d', 'r', 'g', 'rs', 'krough', 'delta', 'alpha_c_finish'] as const;
 
 export class Engine {
   private worker: Worker;

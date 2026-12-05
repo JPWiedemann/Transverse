@@ -9,6 +9,7 @@
     LowerDielectric: 'var(--sk-lower)',
     CustomGap: 'var(--sk-custom)',
     SolderMask: 'var(--sk-mask)',
+    Finish: 'var(--sk-finish)',
     Conductor: 'var(--sk-conductor)',
     ConductorEdge: 'var(--sk-conductor-edge)',
     Signal: 'var(--sk-signal)',

@@ -17,7 +17,12 @@ export type MaterialProperties =
   | { Dielectric: { er: number; tand: number; band?: [number, number] | null } }
   | { Debye: { eps_inf: number; poles: { delta: number; f: number }[] } }
   | { Table: { f: number; er: number; tand: number }[] }
-  | { Conductor: { sigma: number } };
+  | { Conductor: { sigma: number; mu?: Permeability } };
+
+/** Relative permeability of a metal: constant, or the Landau-Lifshits model of a ferromagnetic one. */
+export type Permeability =
+  | { Constant: number }
+  | { LandauLifshits: { mu_l: number; mu_h: number; f0: number; damping: number } };
 
 /** er and tan d of a dielectric over frequency, for the preview; `table` is the range a table covers [Hz]. */
 export interface MaterialCurves {
@@ -218,6 +223,7 @@ export type SchemColor =
   | 'LowerDielectric'
   | 'CustomGap'
   | 'SolderMask'
+  | 'Finish'
   | 'Conductor'
   | 'ConductorEdge'
   | 'Signal'

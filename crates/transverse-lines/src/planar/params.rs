@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 
-use crate::materials::Pick;
+use crate::materials::{BARE, Pick, finish};
 use transverse_core::quasistatic::{FdOptions, MeshSpec};
 use transverse_core::special::k_ratio;
 use transverse_core::{C_LIGHT, TvError, TvResult};
@@ -112,6 +112,8 @@ pub struct PlanarParams {
     pub sigma: f64,
     /// RMS roughness [mm].
     pub rq: f64,
+    /// Surface finish on the exposed copper of an outer layer: an id of [`crate::materials::FINISHES`].
+    pub finish: String,
     // frequency / length
     pub f: f64,
     pub length: f64,
@@ -180,6 +182,7 @@ impl Default for PlanarParams {
             tand_mask: 0.025,
             sigma: 5.8e7,
             rq: 0.0,
+            finish: BARE.into(),
             f: 1e9,
             length: 100.0,
             mesh_mode: MeshMode::Auto,
@@ -284,6 +287,9 @@ impl PlanarParams {
             if !(e.er_mask >= 1.0 && e.tand_mask >= 0.0) {
                 return Err(TvError::InvalidParam("solder mask: need er >= 1 and tan d >= 0".into()));
             }
+        }
+        if finish(&e.finish).is_none() {
+            return Err(TvError::InvalidParam(format!("unknown surface finish '{}'", e.finish)));
         }
         if e.mesh_mode == MeshMode::Manual && (e.dmin <= 0.0 || e.dmax < e.dmin) {
             return Err(TvError::InvalidParam("manual mesh: need 0 < min cell <= max cell".into()));

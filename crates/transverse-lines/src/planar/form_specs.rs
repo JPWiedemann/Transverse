@@ -1,6 +1,7 @@
 //! The parameter form of the planar line: its fields, when each of them is shown, the synthesis targets and the
 //! preset buttons.
 
+use crate::materials::FINISH_NAMES;
 use crate::materials::MaterialClass::{Conductor, Dielectric};
 use crate::model::*;
 
@@ -38,6 +39,11 @@ const SINGLE_COPLANAR: Visibility = &[&[is("signals", 0), is("coplanar", 1)]];
 const UPPER: Visibility = &[&[is("upper", 1)]];
 const OUTER: Visibility = &[&[is("upper", 0)]];
 const MASKED: Visibility = &[&[is("upper", 0), is("mask", 1)]];
+/// Outer copper that is exposed somewhere: no mask, or a mask with cutouts.
+const EXPOSED: Visibility = &[
+    &[is("upper", 0), is("mask", 0)],
+    &[is("upper", 0), is("mask", 1), Condition { key: "mask_open", value: 0, not: true }],
+];
 const OWN_UPPER_MATERIAL: Visibility = &[&[is("upper", 1), is("upper_same", 0)]];
 const UPPER_FENCE: Visibility = &[&[is("upper", 1), is("coplanar", 1)]];
 const SIDE_WALLS: Visibility = &[&[is("coplanar", 0), is("upper", 1), is("plane1", 1), is("plane2", 1)]];
@@ -77,7 +83,7 @@ const WIDE_CHOICES: &[&str] = &["bottom", "top"];
 const MESH_CHOICES: &[&str] = &["Auto (target error)", "Manual"];
 
 /// Parameter form of the planar line (defaults equal [`PlanarParams::default`]).
-pub(super) static SPECS: [ParamSpec; 47] = [
+pub(super) static SPECS: [ParamSpec; 48] = [
     spec("signals", "Signals", STRUCTURE, ParamKind::Choice(SIGNAL_CHOICES, 0)),
     spec("coplanar", "Coplanar ground", STRUCTURE, ParamKind::Bool(true)),
     spec("upper", "Upper half (else air above)", STRUCTURE, ParamKind::Bool(true)),
@@ -115,6 +121,7 @@ pub(super) static SPECS: [ParamSpec; 47] = [
     when(spec("er_mask", "er mask", MASK, num(3.8, "")), MASKED),
     when(spec("tand_mask", "tan d mask", MASK, num(0.025, "")), MASKED),
     spec("mat_cond", "Metal", COND, material(Conductor, &["sigma"])),
+    when(spec("finish", "Surface finish", COND, ParamKind::Choice(&FINISH_NAMES, 0)), EXPOSED),
     spec("sigma", "Conductivity", COND, ParamKind::Number { default: 5.8e7, unit: "MS/m", scale: 1e6 }),
     spec("rq", "Roughness Rq", COND, len(0.0, "µm")),
     spec("f", "Frequency", FREQ, ParamKind::Frequency { default_hz: 1e9, unit: "GHz" }),

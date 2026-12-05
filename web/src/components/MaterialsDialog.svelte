@@ -259,6 +259,12 @@
             <label for="md-sigma">Conductivity</label>
             <span class="row"><input id="md-sigma" type="text" inputmode="decimal" class="num" bind:value={draft.sigma} /> <span class="hint">MS/m</span></span>
             {@render err('sigma')}
+            <label for="md-mu">Permeability</label>
+            <span class="row"
+              ><input id="md-mu" type="text" inputmode="decimal" class="num" placeholder="1" bind:value={draft.mu} />
+              <span class="hint">{draft.mu_model && draft.mu.trim() === '' ? `${D.permeabilityText(draft.mu_model)}; a number replaces it` : 'relative, constant; empty: 1'}</span></span
+            >
+            {@render err('mu')}
           {/if}
           <label for="md-notes">Notes</label>
           <textarea id="md-notes" rows="2" bind:value={draft.notes}></textarea>
@@ -279,6 +285,7 @@
             <dt>Given at</dt><dd>{builtin.freq_hz ? `${formatG(builtin.freq_hz / 1e9)} GHz` : 'any frequency'}</dd>
           {:else if 'Conductor' in builtin.properties}
             <dt>Conductivity</dt><dd>{formatG(builtin.properties.Conductor.sigma / 1e6)} MS/m</dd>
+            <dt>Permeability</dt><dd>{D.permeabilityText(builtin.properties.Conductor.mu)}</dd>
           {:else}
             <dt>Model</dt><dd>{D.summary(builtin)}</dd>
           {/if}

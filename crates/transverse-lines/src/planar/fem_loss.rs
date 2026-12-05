@@ -15,6 +15,7 @@ use transverse_core::{Ctl, TvResult};
 use super::fem::FemSolution;
 use super::fem_modes::mode_values;
 use super::fem_morph::move_mesh;
+use super::surface_loss::finished_dl_dn;
 use super::wheeler::wheeler_step;
 use super::{GapMode, MeshMode, PlanarParams};
 use crate::section_solve::half::solve_half_mesh;
@@ -53,7 +54,15 @@ pub fn wall_derivative_fem(p: &PlanarParams, sol: &FemSolution, ctl: &Ctl) -> Tv
     let (out, back) = (inductance(dn)?, inductance(-dn)?);
     let per_metre = 2.0 * dn * 1e-3;
     let dl_dn = SymMatrix::from_fn(out.n(), |i, j| (out.get(i, j) - back.get(i, j)) / per_metre);
-    Ok(WallDerivative { dl_dn, sigma: p.sigma, rq_mm: p.rq })
+    let metal = p.conductor_metal();
+    let finish = match p.finish_stack()? {
+        Some(stack) => {
+            ctl.msg("Conductor loss: finished faces ...");
+            Some((finished_dl_dn(p, sol, &dl_dn)?, stack))
+        }
+        None => None,
+    };
+    Ok(WallDerivative { dl_dn, sigma: metal.sigma, rq_mm: p.rq, mu: metal.mu, finish })
 }
 
 /// The loss model of every mode of `sol`: dielectric loss from G/omega, conductor loss from `walls`.
@@ -64,9 +73,7 @@ pub fn loss_models(sol: &FemSolution, walls: &WallDerivative) -> Vec<LossModel> 
             z0: m.z0,
             eeff: m.eeff,
             g_over_omega: m.g_over_omega,
-            dzdn: mode_loss_model(&sol.caps, &m.mode, walls).dzdn,
-            sigma: walls.sigma,
-            rq_mm: walls.rq_mm,
+            ..mode_loss_model(&sol.caps, &m.mode, walls)
         })
         .collect()
 }

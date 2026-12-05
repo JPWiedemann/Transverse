@@ -8,6 +8,7 @@ mod names;
 use crate::materials::{Material, MaterialClass, Properties, REFERENCE_HZ, parse_table};
 use serde::{Deserialize, Serialize};
 use transverse_core::dielectric::{DEFAULT_BAND, WidebandDebye};
+use transverse_core::surface::Permeability;
 use transverse_core::units::{FREQ_UNITS, format_g, parse_number};
 
 pub use file::{Imported, MaterialFile, import};
@@ -79,12 +80,19 @@ pub struct Draft {
     pub row_unit: String,
     /// Conductivity in MS/m.
     pub sigma: String,
+    /// Constant relative permeability of a metal (empty: 1, or `mu_model` when there is one).
+    #[serde(default)]
+    pub mu: String,
+    /// A frequency-dependent permeability the material came with (e.g. a library nickel duplicated to edit); it
+    /// is kept while `mu` stays empty, and a typed `mu` replaces it.
+    #[serde(default)]
+    pub mu_model: Option<Permeability>,
 }
 
 /// An error of the draft, with the field it belongs to.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct DraftError {
-    /// "name", "er", "tand", "freq", "band", "eps_inf", "delta", "debye_inf", "poles", "rows", "sigma", or "" for
+    /// "name", "er", "tand", "freq", "band", "eps_inf", "delta", "debye_inf", "poles", "rows", "sigma", "mu", or "" for
     /// the material as a whole.
     pub field: &'static str,
     pub message: String,
@@ -116,7 +124,7 @@ impl Draft {
     pub fn new(id: String, class: MaterialClass, properties: Option<Properties>) -> Self {
         let properties = properties.unwrap_or(match class {
             MaterialClass::Dielectric => Properties::dielectric(4.0, 0.02),
-            MaterialClass::Conductor => Properties::Conductor { sigma: 5.8e7 },
+            MaterialClass::Conductor => Properties::conductor(5.8e7),
         });
         let m = Material { id, name: String::new(), properties, freq_hz: None, source: String::new() };
         Self { is_new: true, ..Self::of(&m) }
@@ -150,9 +158,18 @@ impl Draft {
             rows: vec![["1".into(), "4".into(), "0.02".into()], ["10".into(), "3.9".into(), "0.02".into()]],
             row_unit: "GHz".into(),
             sigma: String::new(),
+            mu: String::new(),
+            mu_model: None,
         };
         match &m.properties {
-            Properties::Conductor { sigma } => d.sigma = format_g(sigma / MS_PER_M),
+            Properties::Conductor { sigma, mu } => {
+                d.sigma = format_g(sigma / MS_PER_M);
+                match mu {
+                    Permeability::Constant(m) if *m == 1.0 => {}
+                    Permeability::Constant(m) => d.mu = format_g(*m),
+                    model => d.mu_model = Some(*model),
+                }
+            }
             Properties::Dielectric { er, tand, band: b } => {
                 (d.er, d.tand) = (format_g(*er), format_g(*tand));
                 if let Some(f) = m.freq_hz {

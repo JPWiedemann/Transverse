@@ -464,6 +464,8 @@ pub enum SchemColor {
     SolderMask,
     Conductor,
     ConductorEdge,
+    /// The surface finish on the copper.
+    Finish,
     Signal,
     Text,
     Muted,

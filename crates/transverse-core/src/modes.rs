@@ -9,11 +9,12 @@
 //!
 //! For one signal everything is the familiar `Z0 = 1 / (c sqrt(C C0))` and `eps_eff = C / C0`.
 
-use crate::C_LIGHT;
 use crate::error::{TvError, TvResult};
 use crate::fem::Lumped;
-use crate::losses::LossModel;
+use crate::losses::{FinishLoss, LossModel, metal_resistance};
 use crate::matrix::{SymMatrix, dot, solve_lower, solve_upper};
+use crate::surface::{LayerStack, Metal, Permeability};
+use crate::{C_LIGHT, MU0};
 
 /// Maxwell capacitance matrices per metre of one solution: entry `(i, j)` belongs to the signals `i + 1` and
 /// `j + 1`. Off-diagonal entries of `c` and `c0` are negative.
@@ -200,6 +201,33 @@ pub struct WallDerivative {
     pub sigma: f64,
     /// RMS roughness [mm].
     pub rq_mm: f64,
+    /// Permeability of the conductor metal.
+    pub mu: Permeability,
+    /// The part of `dl_dn` that comes from faces with a surface finish, and the finish.
+    pub finish: Option<(SymMatrix, LayerStack)>,
+}
+
+impl WallDerivative {
+    /// Bare metal: no finish, not magnetic.
+    pub fn bare(dl_dn: SymMatrix, sigma: f64, rq_mm: f64) -> Self {
+        Self { dl_dn, sigma, rq_mm, mu: Permeability::ONE, finish: None }
+    }
+
+    /// The resistance matrix at `f` [Ohm/m]: `Rs / mu0 * dL/dn`, with the finished faces at their own `Rs`.
+    pub fn resistance(&self, f: f64) -> SymMatrix {
+        let base = Metal::new(self.sigma, self.mu);
+        let (rs, k, _) = metal_resistance(f, &base, self.rq_mm);
+        let n = self.dl_dn.n();
+        match &self.finish {
+            None => SymMatrix::from_fn(n, |i, j| rs / MU0 * self.dl_dn.get(i, j)),
+            Some((fin, stack)) => {
+                let rs_f = stack.resistance(&base, f) * k;
+                SymMatrix::from_fn(n, |i, j| {
+                    (rs * (self.dl_dn.get(i, j) - fin.get(i, j)) + rs_f * fin.get(i, j)) / MU0
+                })
+            }
+        }
+    }
 }
 
 /// The loss model of one mode. With the currents `i` and voltages `v` of the mode, the attenuations are
@@ -217,6 +245,11 @@ pub fn mode_loss_model(caps: &CapMatrices, mode: &Mode, walls: &WallDerivative) 
         dzdn: z0 * C_LIGHT * walls.dl_dn.form(i, i) / power,
         sigma: walls.sigma,
         rq_mm: walls.rq_mm,
+        mu: walls.mu,
+        finish: walls
+            .finish
+            .as_ref()
+            .map(|(fin, stack)| FinishLoss { dzdn: z0 * C_LIGHT * fin.form(i, i) / power, stack: *stack }),
     }
 }
 

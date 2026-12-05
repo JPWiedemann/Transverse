@@ -36,6 +36,7 @@ mod section;
 mod sheet;
 mod stackup;
 mod structure;
+mod surface_loss;
 mod synthesis;
 mod wheeler;
 
@@ -62,6 +63,7 @@ pub use section::GROWTH;
 pub use stackup::{
     CopperLayer, MAT_AIR, MAT_GAP, MAT_LOWER, MAT_MASK, MAT_UPPER, Slab, Stackup, Trace, WallSpan,
 };
+pub use surface_loss::{Corner, Faces, corner_radius, finished_dl_dn, surface_dl_dn, surface_integral};
 pub use synthesis::{DEFAULT_RTOL, SynthVar, synthesize, synthesize_fem, synthesize_pair_fem};
 pub use wheeler::wheeler_dzdn;
 
@@ -87,6 +89,11 @@ pub fn analyze(p: &PlanarParams, ctl: &Ctl) -> TvResult<Solution> {
             "the grid solver cannot represent a solder mask: use the finite elements".into(),
         ));
     }
+    if p.finish_stack()?.is_some() {
+        return Err(TvError::InvalidParam(
+            "the grid solver has no surface finish: use the finite elements".into(),
+        ));
+    }
     quasistatic::solve(p, &p.fd_options(), ctl)
 }
 
@@ -108,6 +115,8 @@ pub fn analysis_from_solution(p: &PlanarParams, sol: Solution, ctl: &Ctl) -> TvR
         dzdn,
         sigma: p.sigma,
         rq_mm: p.rq,
+        mu: transverse_core::surface::Permeability::ONE,
+        finish: None,
     };
     let split = ground_split(p, &sol);
     Ok(PlanarAnalysis { sol, loss, split })

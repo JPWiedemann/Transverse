@@ -3,6 +3,7 @@
 
 use crate::materials::{Material, MaterialClass, Properties, REFERENCE_HZ};
 use transverse_core::dielectric::{DEFAULT_BAND, MultiDebye, Pole, Table, TableRow, WidebandDebye};
+use transverse_core::surface::Permeability;
 use transverse_core::units::parse_number;
 
 use super::names::name_clash;
@@ -27,6 +28,7 @@ fn field_of(model: Model, message: &str) -> &'static str {
         s if s.contains("band") => "band",
         s if s.contains("frequency") || s.contains("causal") => "freq",
         s if s.contains("conductivity") => "sigma",
+        s if s.contains("permeability") => "mu",
         _ => "",
     }
 }
@@ -48,9 +50,7 @@ impl Draft {
     /// The material without the name rules.
     pub(super) fn build(&self) -> Result<Material, DraftError> {
         let (properties, freq_hz) = match self.class {
-            MaterialClass::Conductor => {
-                (Properties::Conductor { sigma: num("sigma", &self.sigma)? * MS_PER_M }, None)
-            }
+            MaterialClass::Conductor => (self.conductor()?, None),
             MaterialClass::Dielectric => self.dielectric()?,
         };
         let m = Material {
@@ -62,6 +62,16 @@ impl Draft {
         };
         m.check().map_err(|message| err(field_of(self.model, &message), message))?;
         Ok(m)
+    }
+
+    fn conductor(&self) -> Result<Properties, DraftError> {
+        let sigma = num("sigma", &self.sigma)? * MS_PER_M;
+        let mu = match (self.mu.trim(), self.mu_model) {
+            ("", Some(model)) => model,
+            ("", None) => Permeability::ONE,
+            (text, _) => Permeability::Constant(num("mu", text)?),
+        };
+        Ok(Properties::Conductor { sigma, mu })
     }
 
     fn dielectric(&self) -> Result<(Properties, Option<f64>), DraftError> {

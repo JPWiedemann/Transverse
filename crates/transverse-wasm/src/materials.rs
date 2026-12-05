@@ -72,6 +72,14 @@ pub fn material_summary(material_json: &str) -> Result<String, JsError> {
     Ok(material_of(material_json)?.summary())
 }
 
+/// A metal's permeability in a few words ("1", "5.7 below 2.5 GHz, 1.4 above (Landau-Lifshits, ...)").
+#[wasm_bindgen]
+pub fn permeability_text(mu_json: &str) -> Result<String, JsError> {
+    let mu: transverse_core::surface::Permeability =
+        serde_json::from_str(mu_json).map_err(|e| JsError::new(&format!("invalid permeability: {e}")))?;
+    Ok(transverse_lines::materials::permeability_text(&mu))
+}
+
 /// The curves of a dielectric for the preview (`{f, er, tand, table}`, frequencies in Hz), `null` for a metal.
 #[wasm_bindgen]
 pub fn material_curves(material_json: &str) -> Result<String, JsError> {

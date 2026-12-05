@@ -200,7 +200,8 @@ pub fn colormap(name: &str) -> Result<Vec<u8>, JsError> {
 }
 
 /// Column order of [`AnalysisHandle::sample`]; a row is one frequency.
-pub const SAMPLE_COLUMNS: [&str; 9] = ["z0", "beta", "alpha_c", "alpha_d", "r", "g", "rs", "krough", "delta"];
+pub const SAMPLE_COLUMNS: [&str; 10] =
+    ["z0", "beta", "alpha_c", "alpha_d", "r", "g", "rs", "krough", "delta", "alpha_c_finish"];
 
 /// The result of an analysis or synthesis, kept inside the module; the frontend asks for what it shows.
 #[wasm_bindgen]
@@ -237,7 +238,18 @@ impl AnalysisHandle {
         let freq = self.analysis.freq.get(mode).ok_or_else(|| js_err(format!("there is no mode {mode}")))?;
         let mut out = Vec::with_capacity(freqs.len() * SAMPLE_COLUMNS.len());
         for p in freq.sample(freqs) {
-            out.extend([p.z0, p.beta, p.alpha_c, p.alpha_d, p.r, p.g, p.rs, p.krough, p.delta]);
+            out.extend([
+                p.z0,
+                p.beta,
+                p.alpha_c,
+                p.alpha_d,
+                p.r,
+                p.g,
+                p.rs,
+                p.krough,
+                p.delta,
+                p.alpha_c_finish,
+            ]);
         }
         Ok(out)
     }

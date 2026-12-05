@@ -263,6 +263,50 @@ test('a solder mask on an outer layer: its fields, the sketch and the report', a
   expect(errors).toEqual([]);
 });
 
+test('a surface finish on exposed copper: the field, the sketch, the loss split and the nickel', async ({ page }) => {
+  const errors = watchErrors(page);
+  const finish = page.locator('#p-finish');
+  // an inner layer has no exposed copper
+  await expect(finish).toHaveCount(0);
+  await page.getByRole('group', { name: 'Presets' }).getByRole('button', { name: 'Microstrip', exact: true }).click();
+  await expect(finish).toBeVisible();
+  await finish.selectOption({ label: 'ENIG' });
+  await tab(page, 'Cross-section').click();
+  await expect(page.locator('svg.sketch [fill="var(--sk-finish)"]').first()).toBeVisible();
+  await expect(page.locator('svg.sketch')).toContainText('surface finish');
+  // a mask without cutout covers all of it: the field goes, and comes back with a cutout
+  await page.getByLabel('With solder mask', { exact: true }).check();
+  await expect(finish).toHaveCount(0);
+  await page.locator('#p-mask_open').fill('50');
+  await expect(finish).toBeVisible();
+  await page.getByLabel('With solder mask', { exact: true }).uncheck();
+
+  await page.locator('#p-f').fill('10');
+  await analyze(page);
+  await expect(page.locator('.description')).toContainText('finish ENIG');
+  await tab(page, 'Results').click();
+  await expect(page.getByText('on finished faces', { exact: true })).toBeVisible();
+  await tab(page, 'Loss vs f').click();
+  await expect(page.locator('path.line.finish')).toBeVisible();
+  await expect(page.locator('.legend')).toContainText('on finished faces');
+
+  // the nickel's permeability is shown; an own metal takes a constant one
+  await page.getByRole('button', { name: 'Materials…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Materials' });
+  await dialog.getByRole('tab', { name: 'Metals' }).click();
+  await dialog.getByRole('option', { name: 'Electroless nickel (Ni-P, ENIG)' }).click();
+  await expect(dialog).toContainText('5.7 below 2.5 GHz, 1.4 above');
+  await dialog.getByRole('button', { name: 'New metal' }).click();
+  await dialog.getByLabel('Permeability').fill('0.5');
+  await dialog.getByLabel('Name').fill('Magnetic thing');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('the permeability mu_r must be at least 1')).toBeVisible();
+  await dialog.getByLabel('Permeability').fill('3');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("Saved 'Magnetic thing'.")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
 test('presets set the structure and keep the dimensions', async ({ page }) => {
   const errors = watchErrors(page);
   await page.locator('#p-w').fill('0.5');

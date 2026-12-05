@@ -27,6 +27,10 @@ impl PlanarParams {
         } else {
             e.mask = false;
         }
+        // a finish only where copper is exposed: an outer layer, and not everything under the mask
+        if e.upper || (e.mask && e.mask_open <= 0.0) {
+            e.finish = crate::materials::BARE.into();
+        }
         if e.t.is_nan() || e.t <= 0.0 {
             e.etch = EtchMode::Rect;
         }

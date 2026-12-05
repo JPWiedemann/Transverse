@@ -144,10 +144,11 @@ impl FormState {
                 FieldState::Flag(b) => set.set(k, ParamValue::Bool(*b)),
                 FieldState::Choice(i) => set.set(k, ParamValue::Num(*i as f64)),
                 FieldState::Material(id) => set.set(k, self.material_value(id)),
-                // visibility conditions on a quantity only ask for zero, which is zero in every unit
+                // visibility conditions on a quantity only ask whether it is zero, which a number is or is not
+                // in every unit: the typed number stands for the value
                 FieldState::Quantity { text, .. } => {
-                    if text.trim().replace(',', ".").parse::<f64>() == Ok(0.0) {
-                        set.set(k, ParamValue::Num(0.0));
+                    if let Ok(v) = text.trim().replace(',', ".").parse::<f64>() {
+                        set.set(k, ParamValue::Num(v));
                     }
                 }
             }
@@ -465,6 +466,20 @@ mod tests {
             let Some(FieldState::Quantity { text: t, .. }) = f.fields.get_mut("t") else { panic!() };
             *t = text.to_string();
             assert_eq!(is_visible(etch.visible_when, &f.control_set(&m)), shown, "t = '{text}'");
+        }
+    }
+
+    #[test]
+    fn a_mask_cutout_typed_on_a_default_of_zero_brings_the_finish_back() {
+        let m = PlanarLine;
+        let mut f = FormState::new(&m);
+        f.fields.insert("upper", FieldState::Flag(false));
+        f.fields.insert("mask", FieldState::Flag(true));
+        let finish = m.params().iter().find(|s| s.key == "finish").unwrap();
+        for (text, shown) in [("0", false), ("50", true), ("abc", false)] {
+            let Some(FieldState::Quantity { text: t, .. }) = f.fields.get_mut("mask_open") else { panic!() };
+            *t = text.to_string();
+            assert_eq!(is_visible(finish.visible_when, &f.control_set(&m)), shown, "mask_open = '{text}'");
         }
     }
 }
