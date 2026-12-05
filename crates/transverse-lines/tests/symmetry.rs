@@ -50,6 +50,17 @@ fn structures() -> Vec<(&'static str, PlanarParams)> {
         ("pair, microstrip", micro(&pair)),
         ("pair, CPW without planes", cpw(&pair)),
         ("pair, etched", etched(&pair)),
+        ("microstrip, solder mask", PlanarParams { mask: true, mask_open: 0.1, ..micro(&base) }),
+        ("microstrip, etched, solder mask", PlanarParams { mask: true, ..etched(&micro(&base)) }),
+        (
+            "CPWG outer, mask on a filled gap",
+            PlanarParams {
+                mask: true,
+                gap_mode: GapMode::Lower,
+                ..PlanarParams { upper: false, ..base.clone() }
+            },
+        ),
+        ("pair, microstrip, solder mask", PlanarParams { mask: true, mask_open: 0.15, ..micro(&pair) }),
     ]
 }
 

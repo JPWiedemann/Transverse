@@ -46,7 +46,7 @@ fn shown(set: &ParamSet) -> Vec<&'static str> {
 fn with(changes: &[(&str, ParamValue)]) -> ParamSet {
     let mut s = PlanarLine.defaults();
     for (k, v) in changes {
-        s.set(k, *v);
+        s.set(k, v.clone());
     }
     s
 }
@@ -78,6 +78,37 @@ fn the_form_shows_only_what_the_structure_uses() {
     assert!(strip.contains(&"side_walls") && !strip.contains(&"g"));
     assert!(shown(&with(&[("coplanar", Bool(false)), ("side_walls", Bool(true))])).contains(&"g"));
     assert!(!shown(&with(&[("coplanar", Bool(false)), ("plane1", Bool(false))])).contains(&"side_walls"));
+    // the solder mask exists on an outer layer only; its fields show when it is switched on
+    let mask_fields = ["mask_t", "mask_open", "mat_mask", "er_mask", "tand_mask"];
+    assert!(!all.contains(&"mask") && !open.contains(&"mask_t"));
+    assert!(open.contains(&"mask"));
+    let masked = shown(&with(&[("upper", Bool(false)), ("mask", Bool(true))]));
+    assert!(mask_fields.iter().all(|k| masked.contains(k)));
+    let inner = shown(&with(&[("mask", Bool(true))]));
+    assert!(mask_fields.iter().all(|k| !inner.contains(k)));
+    // the surface finish: where outer copper is exposed, i.e. no mask or a mask with a cutout
+    assert!(!all.contains(&"finish") && open.contains(&"finish") && !masked.contains(&"finish"));
+    let cut = [("upper", Bool(false)), ("mask", Bool(true)), ("mask_open", Num(0.2))];
+    assert!(shown(&with(&cut)).contains(&"finish"));
+    // plated before the mask, it is there without a cutout too; the switch belongs to the mask
+    let under = [("upper", Bool(false)), ("mask", Bool(true)), ("finish_under_mask", Bool(true))];
+    assert!(shown(&with(&under)).contains(&"finish"));
+    assert!(masked.contains(&"finish_under_mask") && !open.contains(&"finish_under_mask"));
+    // it stands right after the metal
+    let keys: Vec<&str> = PlanarLine.params().iter().map(|p| p.key).collect();
+    let pos = |k: &str| keys.iter().position(|x| *x == k).unwrap();
+    assert_eq!(pos("finish"), pos("mat_cond") + 1);
+    // the mask group follows the material beside the trace, before the conductor
+    let outer_groups: Vec<&str> = PlanarLine
+        .params()
+        .iter()
+        .filter(|p| is_visible(p.visible_when, &with(&[("upper", Bool(false))])))
+        .map(|p| p.group)
+        .collect();
+    assert!(outer_groups.contains(&"Solder mask"), "the group shows on an outer layer, mask off");
+    let groups: Vec<&str> = PlanarLine.params().iter().map(|p| p.group).collect();
+    let at = |g: &str| groups.iter().position(|x| *x == g).unwrap();
+    assert!(at("Material beside the trace") < at("Solder mask") && at("Solder mask") < at("Conductor"));
     // synthesis of the gap needs a coplanar ground
     let targets = |set: &ParamSet| -> Vec<&str> {
         PlanarLine.synth_targets().iter().filter(|t| is_visible(t.visible_when, set)).map(|t| t.id).collect()
@@ -104,7 +135,7 @@ fn presets_set_the_structure_and_nothing_else() {
         let mut set = own.clone();
         for (k, v) in preset.values {
             assert!(set.get(k).is_some(), "{}: unknown key {k}", preset.id);
-            set.set(k, *v);
+            set.set(k, v.clone());
         }
         let p = PlanarParams::from_set(&set).unwrap();
         p.validate().unwrap();
@@ -127,9 +158,14 @@ fn invalid_sets_are_rejected_and_partial_sets_use_defaults() {
         ("plane1", ParamValue::Num(1.0)),
         ("w", ParamValue::Bool(true)),
         ("max_nodes", ParamValue::Num(0.0)),
+        ("w", ParamValue::Text("0.3".into())),
+        ("mat1", ParamValue::Num(1.0)),
+        ("mat1", ParamValue::Text("unobtainium".into())),
+        ("mat1", ParamValue::Text("copper".into())),
+        ("mat_cond", ParamValue::Text("ro4350b".into())),
     ] {
         let mut s = ParamSet::default();
-        s.set(k, v);
+        s.set(k, v.clone());
         assert!(PlanarParams::from_set(&s).is_err(), "{k} = {v:?} accepted");
     }
 }
@@ -360,6 +396,25 @@ fn schematic_follows_the_form_values() {
             .iter()
             .any(|i| matches!(i, SchemItem::Text { text, .. } if text == "no ground plane 1  (air)"))
     );
+    // a solder mask (outer layer only) and its cutout are drawn with their own colour and dimension
+    use transverse_lines::model::SchemColor;
+    let mut outer = m.defaults();
+    outer.set("upper", ParamValue::Bool(false));
+    outer.set("mask", ParamValue::Bool(true));
+    let mask_rects = |s: &transverse_lines::model::Schematic| {
+        s.items.iter().filter(|i| matches!(i, SchemItem::Rect { fill: SchemColor::SolderMask, .. })).count()
+    };
+    let has_text = |s: &transverse_lines::model::Schematic, t: &str| {
+        s.items.iter().any(|i| matches!(i, SchemItem::Text { text, .. } if text == t))
+    };
+    let whole = m.schematic(&outer).unwrap();
+    assert!(mask_rects(&whole) > 0 && has_text(&whole, "solder mask") && !has_text(&whole, "cutout"));
+    outer.set("mask_open", ParamValue::Num(0.1));
+    let cut = m.schematic(&outer).unwrap();
+    assert!(mask_rects(&cut) > mask_rects(&whole) && has_text(&cut, "cutout"));
+    // with an upper half the mask switch draws nothing
+    set.set("mask", ParamValue::Bool(true));
+    assert_eq!(mask_rects(&m.schematic(&set).unwrap()), 0);
     // wrong kinds give no sketch instead of a panic
     set.set("fence2", ParamValue::Num(1.0));
     assert!(m.schematic(&set).is_none());
@@ -506,4 +561,86 @@ fn via_fences_are_drawn_outside_the_wall_they_stand_for() {
         assert_eq!(widest, face);
         assert_eq!(f.conductors.iter().filter(|c| c.x1 == face && c.x1 - c.x0 > c.y1 - c.y0).count(), 3);
     }
+}
+
+#[test]
+fn a_library_material_sets_the_numbers_it_controls() {
+    use transverse_lines::materials::{self, Properties};
+    let mut set = PlanarLine.defaults();
+    set.set("er2", ParamValue::Num(9.0));
+    set.set("mat2", ParamValue::Text("ro4003c".into()));
+    set.set("mat_cond", ParamValue::Text("gold".into()));
+    let p = PlanarParams::from_set(&set).unwrap();
+    let ro = materials::find("ro4003c").unwrap();
+    let Properties::Dielectric { er, tand, .. } = ro.properties else { panic!() };
+    // the values at the analysis frequency (1 GHz): a little higher Dk than at 10 GHz, where they are stated
+    assert_eq!(vec![p.er2, p.tand2], ro.values_at(Some(1e9)), "the typed er2 is overridden");
+    assert!(p.er2 > er && p.er2 < er * 1.01 && (p.tand2 / tand - 1.0).abs() < 0.05, "{} {}", p.er2, p.tand2);
+    let mut at10 = set.clone();
+    at10.set("f", ParamValue::Num(1e10));
+    let at10 = PlanarParams::from_set(&at10).unwrap();
+    assert!((at10.er2 - er).abs() < 1e-12 && (at10.tand2 - tand).abs() < 1e-15);
+    assert_eq!(p.sigma, 4.10e7);
+    assert_eq!((p.materials.lower.id(), p.materials.conductor.id()), ("ro4003c", "gold"));
+    // the untouched groups keep the typed numbers
+    let d = PlanarParams::default();
+    assert_eq!((p.er1, p.tand1, p.materials.upper.id()), (d.er1, d.tand1, "custom"));
+    // to_set keeps the ids, and the numbers are the same as typed in as custom
+    let back = PlanarParams::from_set(&p.to_set()).unwrap();
+    assert_eq!(back, p);
+    let mut typed = p.to_set();
+    typed.set("mat2", ParamValue::Text("custom".into()));
+    typed.set("mat_cond", ParamValue::Text("custom".into()));
+    let q = PlanarParams::from_set(&typed).unwrap();
+    assert_eq!((q.er2, q.tand2, q.sigma), (p.er2, p.tand2, p.sigma));
+}
+
+#[test]
+fn material_fields_name_existing_number_fields() {
+    use transverse_lines::materials::MaterialClass;
+    let specs = PlanarLine.params();
+    for spec in specs {
+        if let ParamKind::Material { class, fields } = spec.kind {
+            let n = match class {
+                MaterialClass::Dielectric => 2,
+                MaterialClass::Conductor => 1,
+            };
+            assert_eq!(fields.len(), n, "{}", spec.key);
+            for f in fields {
+                let target = specs.iter().find(|s| s.key == *f).unwrap_or_else(|| panic!("{f}"));
+                assert!(matches!(target.kind, ParamKind::Number { .. }), "{f}");
+                assert_eq!(target.group, spec.group, "{f} is in another group than {}", spec.key);
+            }
+        }
+    }
+}
+
+#[test]
+fn an_own_material_comes_inline_and_is_checked() {
+    use transverse_lines::materials::{Material, Properties};
+    let own = Material {
+        id: "user:7".into(),
+        name: "House prepreg".into(),
+        properties: Properties::dielectric(3.4, 0.004),
+        freq_hz: Some(1e9),
+        source: "measured".into(),
+    };
+    let mut set = PlanarLine.defaults();
+    set.set("mat1", ParamValue::Material(Box::new(own.clone())));
+    let p = PlanarParams::from_set(&set).unwrap();
+    assert_eq!((p.er1, p.tand1), (3.4, 0.004), "stated at the analysis frequency of 1 GHz");
+    assert_eq!(p.materials.upper.name(), Some("House prepreg"));
+    assert!(p.materials_summary().contains("upper House prepreg (er 3.4, tan d 0.004)"));
+    assert_eq!(PlanarParams::from_set(&p.to_set()).unwrap(), p);
+    // the same through JSON, as the CLI and the web worker send it
+    let json = serde_json::to_string(&set).unwrap();
+    assert_eq!(PlanarParams::from_set(&serde_json::from_str(&json).unwrap()).unwrap(), p);
+    // an unusable definition and one of the wrong class are refused
+    let mut bad = own.clone();
+    bad.properties = Properties::dielectric(0.5, 0.0);
+    set.set("mat1", ParamValue::Material(Box::new(bad)));
+    assert!(PlanarParams::from_set(&set).unwrap_err().to_string().contains("er must be at least 1"));
+    set.set("mat_cond", ParamValue::Material(Box::new(own)));
+    set.set("mat1", ParamValue::Text("custom".into()));
+    assert!(PlanarParams::from_set(&set).is_err());
 }

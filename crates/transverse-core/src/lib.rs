@@ -1,6 +1,8 @@
 //! Numerics for Transverse. No UI, no files, no threads: portable to wasm32.
 
 pub mod control;
+pub mod dielectric;
+pub mod dispersive;
 pub mod error;
 pub mod fd2d;
 pub mod fem;
@@ -10,6 +12,7 @@ pub mod modes;
 pub mod postproc;
 pub mod quasistatic;
 pub mod special;
+pub mod surface;
 pub mod synthesis;
 pub mod synthesis2;
 pub mod units;

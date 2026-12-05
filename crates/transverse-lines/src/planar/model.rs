@@ -6,11 +6,12 @@ use transverse_core::{Ctl, TvError, TvResult, guided_wavelength_mm, length_for_p
 use super::form_specs::{PRESETS, SPECS, SYNTH};
 use super::sheet::sheet;
 use super::{
-    DEFAULT_RTOL, EtchMode, GapMode, GroundCat, MeshMode, ModeKind, ModeValues, PlanarFemAnalysis,
-    PlanarParams, SchematicFlags, Shares, Signals, Split, SynthVar, WideSide, analysis_from_fem,
-    fem_accuracy, field_data_fem, full_analysis_fem, report_fem, schematic, synthesize_fem,
-    synthesize_pair_fem,
+    DEFAULT_RTOL, EtchMode, GapMode, GroundCat, MaterialIds, MeshMode, ModeKind, ModeValues,
+    PlanarFemAnalysis, PlanarParams, SchematicFlags, Shares, Signals, Split, SynthVar, WideSide,
+    analysis_from_fem, fem_accuracy, field_data_fem, full_analysis_fem, report_fem, schematic,
+    synthesize_fem, synthesize_pair_fem,
 };
+use crate::materials;
 use crate::model::*;
 use transverse_core::losses::LossModel;
 
@@ -27,9 +28,22 @@ fn get_choice(s: &ParamSet, k: &str, d: usize, n: usize) -> TvResult<usize> {
     if i < n { Ok(i) } else { Err(TvError::InvalidParam(format!("{k}: choice {i} out of range"))) }
 }
 
+/// A material pick; missing means "custom" (checked by [`materials::resolve`]).
+fn get_pick(s: &ParamSet, k: &str) -> TvResult<materials::Pick> {
+    match s.get(k) {
+        None => Ok(materials::Pick::default()),
+        Some(v) => materials::Pick::of_value(&v)
+            .ok_or_else(|| TvError::InvalidParam(format!("{k}: material expected"))),
+    }
+}
+
 impl PlanarParams {
-    /// Parameters from a form value set; missing keys keep their defaults.
-    pub fn from_set(s: &ParamSet) -> TvResult<Self> {
+    /// Parameters from a form value set; missing keys keep their defaults. A picked material overrides the
+    /// numbers it controls.
+    pub fn from_set(set: &ParamSet) -> TvResult<Self> {
+        let mut resolved = set.clone();
+        materials::resolve(&SPECS, &mut resolved)?;
+        let s = &resolved;
         let d = Self::default();
         let gap_mode = [GapMode::Upper, GapMode::Lower, GapMode::Custom][get_choice(s, "gap_mode", 0, 3)?];
         let mesh_mode = [MeshMode::Auto, MeshMode::Manual][get_choice(s, "mesh_mode", 0, 2)?];
@@ -40,6 +54,7 @@ impl PlanarParams {
             return Err(TvError::InvalidParam("max_nodes must be a positive integer".into()));
         }
         let signals = [Signals::Single, Signals::Pair][get_choice(s, "signals", 0, 2)?];
+        let finish = materials::FINISHES[get_choice(s, "finish", 0, materials::FINISHES.len())?].id.into();
         Ok(Self {
             signals,
             d: get_num(s, "d", d.d)?,
@@ -68,6 +83,12 @@ impl PlanarParams {
             gap_mode,
             er_gap: get_num(s, "er_gap", d.er_gap)?,
             tand_gap: get_num(s, "tand_gap", d.tand_gap)?,
+            mask: get_flag(s, "mask", d.mask)?,
+            mask_t: get_num(s, "mask_t", d.mask_t)?,
+            mask_open: get_num(s, "mask_open", d.mask_open)?,
+            finish_under_mask: get_flag(s, "finish_under_mask", d.finish_under_mask)?,
+            er_mask: get_num(s, "er_mask", d.er_mask)?,
+            tand_mask: get_num(s, "tand_mask", d.tand_mask)?,
             sigma: get_num(s, "sigma", d.sigma)?,
             rq: get_num(s, "rq", d.rq)?,
             f: get_num(s, "f", d.f)?,
@@ -80,7 +101,24 @@ impl PlanarParams {
             richardson: d.richardson,
             max_nodes: max_nodes as usize,
             margin: get_num(s, "margin", d.margin)?,
+            finish,
+            materials: MaterialIds {
+                upper: get_pick(s, "mat1")?,
+                lower: get_pick(s, "mat2")?,
+                gap: get_pick(s, "mat_gap")?,
+                conductor: get_pick(s, "mat_cond")?,
+                mask: get_pick(s, "mat_mask")?,
+            },
         })
+    }
+
+    /// Take the values of the picked materials ([`Self::materials`]) into the number fields they control. For
+    /// parameters that do not come from a form ([`Self::from_set`] does this already), e.g. read from JSON.
+    pub fn apply_materials(&mut self) -> TvResult<()> {
+        let richardson = self.richardson;
+        *self = Self::from_set(&self.to_set())?;
+        self.richardson = richardson;
+        Ok(())
     }
 
     pub fn to_set(&self) -> ParamSet {
@@ -102,6 +140,10 @@ impl PlanarParams {
             ("tand2", self.tand2),
             ("er_gap", self.er_gap),
             ("tand_gap", self.tand_gap),
+            ("mask_t", self.mask_t),
+            ("mask_open", self.mask_open),
+            ("er_mask", self.er_mask),
+            ("tand_mask", self.tand_mask),
             ("sigma", self.sigma),
             ("rq", self.rq),
             ("f", self.f),
@@ -123,6 +165,8 @@ impl PlanarParams {
             ("upper", self.upper),
             ("upper_same", self.upper_same),
             ("side_walls", self.side_walls),
+            ("mask", self.mask),
+            ("finish_under_mask", self.finish_under_mask),
         ] {
             s.set(k, Bool(v));
         }
@@ -131,6 +175,18 @@ impl PlanarParams {
         s.set("mesh_mode", Num(self.mesh_mode as usize as f64));
         s.set("etch", Num(self.etch as usize as f64));
         s.set("etch_wide", Num(self.etch_wide as usize as f64));
+        let finish = materials::FINISHES.iter().position(|f| f.id == self.finish).unwrap_or(0);
+        s.set("finish", Num(finish as f64));
+        let m = &self.materials;
+        for (k, id) in [
+            ("mat1", &m.upper),
+            ("mat2", &m.lower),
+            ("mat_gap", &m.gap),
+            ("mat_cond", &m.conductor),
+            ("mat_mask", &m.mask),
+        ] {
+            s.set(k, id.to_value());
+        }
         s
     }
 }
@@ -323,10 +379,17 @@ fn to_analysis(title: &str, p: &PlanarParams, a: PlanarFemAnalysis) -> TvResult<
         report: report_fem(title, p, &a),
         field: Some(FieldData::from_mesh(field_data_fem(p, s)?)),
         accuracy: Some(fem_accuracy(s)),
-        freq: std::iter::once(a.loss)
-            .chain(a.second.as_ref().map(|second| second.loss))
-            .map(|loss| Box::new(loss) as _)
-            .collect(),
+        dielectrics: crate::model::DielectricInfo {
+            dispersive: a.dispersion.is_some(),
+            tables: p.dispersive_dielectrics().iter().filter_map(|d| d.valid_range()).collect(),
+        },
+        freq: match a.dispersion {
+            Some(d) => d.into_iter().map(|l| Box::new(l) as _).collect(),
+            None => std::iter::once(a.loss)
+                .chain(a.second.as_ref().map(|second| second.loss))
+                .map(|loss| Box::new(loss) as _)
+                .collect(),
+        },
     })
 }
 
@@ -376,6 +439,13 @@ impl LineModel for PlanarLine {
             fence2: flag("fence2", d.fence2)?,
             gap_mode: [GapMode::Upper, GapMode::Lower, GapMode::Custom]
                 [get_choice(p, "gap_mode", 0, 3).ok()?],
+            mask: flag("mask", d.mask)?,
+            finish_under_mask: flag("finish_under_mask", d.finish_under_mask)?,
+            // only whether there is a cutout changes the sketch
+            mask_open: if get_num(p, "mask_open", d.mask_open).ok()? > 0.0 { 1.0 } else { 0.0 },
+            finish: materials::FINISHES[get_choice(p, "finish", 0, materials::FINISHES.len()).ok()?]
+                .id
+                .into(),
             ..d
         };
         Some(schematic(&SchematicFlags { etched: etched.then_some(wide), ..SchematicFlags::of(&params) }))

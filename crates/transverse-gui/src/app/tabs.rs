@@ -83,8 +83,12 @@ impl App {
                 self.mode_selector(ui);
                 let k = self.shown_mode_index();
                 let live_f = self.form_frequency();
-                match self.result.as_ref().and_then(|a| Some((a.modes.get(k)?, a.freq.get(k)?))) {
-                    Some((mode, freq)) => {
+                match self
+                    .result
+                    .as_ref()
+                    .and_then(|a| Some((a.modes.get(k)?, a.freq.get(k)?, &a.dielectrics)))
+                {
+                    Some((mode, freq, dielectrics)) => {
                         let name = match mode.name.as_str() {
                             "odd" => "Zodd (per trace)",
                             "even" => "Zeven (per trace)",
@@ -97,6 +101,7 @@ impl App {
                             form_f_hz: live_f,
                             units: self.prefs.units,
                             generation: self.generation * 2 + k as u64,
+                            dielectrics,
                         };
                         self.loss_view.ui(ui, &data)
                     }

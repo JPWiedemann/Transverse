@@ -3,9 +3,10 @@
 use std::fmt::Write;
 
 use super::{
-    EtchMode, GroundCat, LineMatrices, PlanarAnalysis, PlanarFemAnalysis, PlanarParams, Shares, Split,
-    WideSide, analytic,
+    EtchMode, GapMode, GroundCat, LineMatrices, PlanarAnalysis, PlanarFemAnalysis, PlanarParams, Shares,
+    Split, WideSide, analytic,
 };
+use crate::materials::{Pick, finish};
 use transverse_core::losses::LossModel;
 use transverse_core::units::format_g;
 use transverse_core::{C_LIGHT, NP2DB, guided_wavelength_mm, phase_deg};
@@ -21,6 +22,9 @@ struct Lumped {
 pub fn report(title: &str, p: &PlanarParams, a: &PlanarAnalysis) -> String {
     let sol = &a.sol;
     let mut s = heading(title, p);
+    if let Some(w) = p.table_warning() {
+        let _ = writeln!(s, "(!) {w}\n");
+    }
     let lumped = Lumped { z0: sol.z0, eeff: sol.eeff, l: sol.l, c: sol.c };
     mode_lines(&mut s, p, "Z0", &lumped, &a.loss, &a.split);
     analytic_line(&mut s, p);
@@ -49,6 +53,9 @@ pub fn report(title: &str, p: &PlanarParams, a: &PlanarAnalysis) -> String {
 pub fn report_fem(title: &str, p: &PlanarParams, a: &PlanarFemAnalysis) -> String {
     let sol = &a.sol;
     let mut s = heading(title, p);
+    if let Some(w) = p.table_warning() {
+        let _ = writeln!(s, "(!) {w}\n");
+    }
     let lumped = |k: usize| {
         let m = &sol.modes[k];
         Lumped { z0: m.z0, eeff: m.eeff, l: m.l, c: m.c }
@@ -148,6 +155,20 @@ fn geometry_lines(w: &mut String, e: &PlanarParams) {
             e.flank_angle_deg()
         );
     }
+    if e.mask {
+        let lies = if e.gap_mode == GapMode::Upper { "conformal" } else { "flat on the filled gap" };
+        let cutout = if e.mask_open > 0.0 {
+            format!("cutout {:.2} um from each signal centre", e.mask_open * 1e3)
+        } else {
+            "no cutout".to_string()
+        };
+        let over = if e.finish_under_mask && finish(&e.finish).is_some_and(|f| !f.is_bare()) {
+            ", over the finish"
+        } else {
+            ""
+        };
+        let _ = writeln!(w, "Mask     : solder mask {:.2} um, {lies}, {cutout}{over}", e.mask_t * 1e3);
+    }
     let yn = |on: bool, name: &str| if on { name.to_string() } else { format!("no {name}") };
     let mut parts = Vec::new();
     if !e.upper {
@@ -171,7 +192,53 @@ fn geometry_lines(w: &mut String, e: &PlanarParams) {
         _ => String::new(),
     };
     let kind = if e.pair() { "edge-coupled differential pair, " } else { "" };
-    let _ = writeln!(w, "           {total}{kind}{}  [{}]\n", e.structure_name(), parts.join(", "));
+    let _ = writeln!(w, "           {total}{kind}{}  [{}]", e.structure_name(), parts.join(", "));
+    let _ = writeln!(w, "Materials: {}\n", e.materials_summary());
+}
+
+/// The name of a picked material and the values used, e.g. "Rogers RO4350B (er 3.66, tan d 0.0037)".
+fn material_text(pick: &Pick, values: String) -> String {
+    match pick.name() {
+        Some(name) => format!("{name} ({values})"),
+        None => values,
+    }
+}
+
+impl PlanarParams {
+    /// The materials and their values, e.g. "lower Rogers RO4350B (er 3.66, tan d 0.0037); metal ...".
+    pub fn materials_summary(&self) -> String {
+        material_parts(&self.effective()).join("; ")
+    }
+}
+
+/// The materials of the effective structure: the upper half only if there is one, the material beside the trace
+/// only if it is not one of the halves.
+fn material_parts(e: &PlanarParams) -> Vec<String> {
+    let diel = |er: f64, tand: f64| format!("er {}, tan d {}", format_g(er), format_g(tand));
+    let m = &e.materials;
+    let mut parts = Vec::new();
+    if e.upper {
+        parts.push(format!("upper {}", material_text(&m.upper, diel(e.er1, e.tand1))));
+    }
+    parts.push(format!("lower {}", material_text(&m.lower, diel(e.er2, e.tand2))));
+    if e.gap_mode == GapMode::Custom {
+        let (er, tand) = e.gap_props();
+        parts.push(format!("beside the trace {}", material_text(&m.gap, diel(er, tand))));
+    }
+    if e.mask {
+        parts.push(format!("mask {}", material_text(&m.mask, diel(e.er_mask, e.tand_mask))));
+    }
+    let sigma = format!("{} MS/m", format_g(e.sigma / 1e6));
+    parts.push(format!("metal {}", material_text(&m.conductor, sigma)));
+    if let Some(f) = finish(&e.finish).filter(|f| !f.is_bare()) {
+        let on = if e.mask && e.finish_under_mask {
+            "on the copper, under the mask too"
+        } else {
+            "on the exposed copper"
+        };
+        parts.push(format!("finish {} ({}) {on}", f.name, f.summary()));
+    }
+    parts
 }
 
 /// The structure and its dimensions as lines of text without the report's indentation.
@@ -179,7 +246,13 @@ pub(super) fn geometry_text(p: &PlanarParams) -> Vec<String> {
     let mut s = String::new();
     geometry_lines(&mut s, &p.effective());
     s.lines()
-        .map(|l| l.trim().trim_start_matches("Geometry : ").trim_start_matches("Etching  : ").to_string())
+        .map(|l| {
+            let l = l.trim();
+            ["Geometry : ", "Etching  : ", "Mask     : ", "Materials: "]
+                .iter()
+                .fold(l, |l, p| l.trim_start_matches(p))
+                .to_string()
+        })
         .filter(|l| !l.is_empty())
         .map(|l| l.replace(" um", " µm"))
         .collect()
@@ -227,6 +300,22 @@ fn mode_lines(w: &mut String, p: &PlanarParams, z: &str, sol: &Lumped, loss: &Lo
     let _ = writeln!(w, "R'              = {:8.4} Ohm/mm", lo.r * 1e-3);
     let _ = writeln!(w, "G'              = {:8.5} mS/mm", lo.g * 1e3 * 1e-3);
     let _ = writeln!(w, "Conductor loss  = {ac:8.5} dB/mm  ({:.4} dB/in)", ac * 25.4);
+    if loss.finish.is_some() {
+        let af = lo.alpha_c_finish * to_db_mm;
+        let _ = writeln!(
+            w,
+            "  on finished   = {af:8.5} dB/mm  ({:.4} dB/in), Rs {:.3} mOhm/sq",
+            af * 25.4,
+            lo.rs_finish * 1e3
+        );
+        let _ = writeln!(
+            w,
+            "  on bare copper= {:8.5} dB/mm  ({:.4} dB/in), Rs {:.3} mOhm/sq",
+            ac - af,
+            (ac - af) * 25.4,
+            lo.rs * 1e3
+        );
+    }
     let _ = writeln!(w, "Dielectric loss = {ad:8.5} dB/mm  ({:.4} dB/in)", ad * 25.4);
     let _ = writeln!(w, "Total loss      = {tot:8.5} dB/mm  ({:.4} dB/in)", tot * 25.4);
     let _ = writeln!(

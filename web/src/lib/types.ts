@@ -5,7 +5,48 @@ export type ParamKind =
   | { Frequency: { default_hz: number; unit: string } }
   | { Number: { default: number; unit: string; scale: number } }
   | { Bool: boolean }
-  | { Choice: [string[], number] };
+  | { Choice: [string[], number] }
+  /** a material picked from the library: its id ("custom" for the values as typed) sets the number `fields` */
+  | { Material: { class: MaterialClass; fields: string[] } };
+
+export type MaterialClass = 'dielectric' | 'conductor';
+
+/** What a material is: a dielectric (constant, or Djordjevic-Sarkar through its values at `freq_hz` within `band`
+ * [Hz]), a multi-pole Debye model, a table of measured rows, or a metal. */
+export type MaterialProperties =
+  | { Dielectric: { er: number; tand: number; band?: [number, number] | null } }
+  | { Debye: { eps_inf: number; poles: { delta: number; f: number }[] } }
+  | { Table: { f: number; er: number; tand: number }[] }
+  | { Conductor: { sigma: number; mu?: Permeability } };
+
+/** Relative permeability of a metal: constant, or the Landau-Lifshits model of a ferromagnetic one. */
+export type Permeability =
+  | { Constant: number }
+  | { LandauLifshits: { mu_l: number; mu_h: number; f0: number; damping: number } };
+
+/** er and tan d of a dielectric over frequency, for the preview; `table` is the range a table covers [Hz]. */
+export interface MaterialCurves {
+  f: number[];
+  er: number[];
+  tand: number[];
+  table: [number, number] | null;
+}
+
+/** How the dielectrics of an analysis change with frequency (`transverse_lines::model::DielectricInfo`). */
+export interface DielectricInfo {
+  dispersive: boolean;
+  tables: [number, number][];
+}
+
+/** A material, built-in or own (`transverse_lines::materials::Material`; own ids start with "user:"). */
+export interface Material {
+  id: string;
+  name: string;
+  properties: MaterialProperties;
+  /** the frequency the values are given at [Hz] */
+  freq_hz: number | null;
+  source: string;
+}
 
 /** Applies when all conditions of one of the alternatives hold (no alternatives: always). */
 export type Visibility = { key: string; value: number; not?: boolean }[][];
@@ -32,7 +73,7 @@ export interface SynthTarget {
 export interface Preset {
   id: string;
   label: string;
-  values: [string, number | boolean][];
+  values: [string, number | boolean | string][];
 }
 
 export interface LineInfo {
@@ -43,7 +84,9 @@ export interface LineInfo {
 }
 
 /** Parameters in internal units (lengths in mm, frequencies in Hz); choices by index. */
-export type ParamSet = Record<string, number | boolean>;
+/** Lengths in mm, frequencies in Hz, choices as their index, materials as their id. */
+/** Material fields hold an id, or an own material inline (the solver does not know the user's materials). */
+export type ParamSet = Record<string, number | boolean | string | Material>;
 
 export interface LossPoint {
   z0: number;
@@ -164,6 +207,7 @@ export interface Summary {
   /** the same results as cards and tables */
   sheet: ResultSheet;
   accuracy: Accuracy | null;
+  dielectrics: DielectricInfo;
   has_field: boolean;
 }
 
@@ -178,6 +222,8 @@ export type SchemColor =
   | 'UpperDielectric'
   | 'LowerDielectric'
   | 'CustomGap'
+  | 'SolderMask'
+  | 'Finish'
   | 'Conductor'
   | 'ConductorEdge'
   | 'Signal'

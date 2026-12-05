@@ -85,7 +85,7 @@ fn frequency_table(p: &PlanarParams, modes: &[Mode]) -> ResultTable {
     let loss =
         |label: &str, k: usize| row(modes, label, "dB/mm", 5, Some(("dB/in", IN)), move |m| m.losses()[k]);
     let length = format!("{} mm", format_g(p.length));
-    let rows = vec![
+    let mut rows = vec![
         row(modes, "Wavelength", "mm", 3, Some(("in", 1.0 / IN)), |m| m.wavelength_mm),
         row(modes, "Wavelength in free space", "mm", 3, Some(("in", 1.0 / IN)), |_| {
             guided_wavelength_mm(p.f, 1.0)
@@ -96,13 +96,25 @@ fn frequency_table(p: &PlanarParams, modes: &[Mode]) -> ResultTable {
         row(modes, &each("R'"), "Ω/mm", 4, Some(("Ω/in", IN)), |m| m.at_f.r * 1e-3),
         row(modes, &each("G'"), "mS/mm", 5, Some(("mS/in", IN)), |m| m.at_f.g),
         loss("Conductor loss", 0),
+    ];
+    if modes.iter().any(|m| m.loss.finish.is_some()) {
+        let finished = |m: &Mode| m.at_f.alpha_c_finish * NP2DB / 1000.0;
+        rows.extend([
+            row(modes, "on finished faces", "dB/mm", 5, Some(("dB/in", IN)), finished),
+            row(modes, "on bare copper", "dB/mm", 5, Some(("dB/in", IN)), move |m| {
+                m.losses()[0] - finished(m)
+            }),
+            row(modes, "Surface resistance, finished", "mΩ/sq", 3, None, |m| m.at_f.rs_finish * 1e3),
+        ]);
+    }
+    rows.extend([
         loss("Dielectric loss", 1),
         loss("Total loss", 2),
         row(modes, &format!("Loss of {length}"), "dB", 3, None, |m| m.losses()[2] * p.length),
         row(modes, &format!("Delay of {length}"), "ps", 1, None, |m| m.delay() * p.length),
         row(modes, &format!("Phase of {length}"), "°", 2, None, |m| phase_deg(p.length, m.wavelength_mm)),
         row(modes, "Length in wavelengths", "", 4, None, |m| p.length / m.wavelength_mm),
-    ];
+    ]);
     let notes = if pair {
         vec!["Losses, delay and phase are those of the mode as a whole.".to_string()]
     } else {
@@ -262,6 +274,7 @@ pub fn sheet(title: &str, p: &PlanarParams, a: &PlanarFemAnalysis, results: &[Mo
     } else if modes.iter().any(|m| p.t * 1e-3 < 3.0 * m.loss.at(p.f).delta) {
         warnings.push("t < 3 skin depths: the surface resistance model is inaccurate.".to_string());
     }
+    warnings.extend(p.table_warning());
 
     let mut tables = vec![line_table(&modes), frequency_table(p, &modes)];
     tables.extend(split_table(results));

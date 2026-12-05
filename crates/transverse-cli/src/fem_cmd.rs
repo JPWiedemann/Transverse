@@ -16,6 +16,7 @@ fn progress() -> Ctl {
 fn print_fem(p: &PlanarParams, a: &PlanarFemAnalysis, secs: f64) {
     let s = &a.sol;
     println!("=== FEM analysis (quadratic elements) ===");
+    println!("Materials       : {}", p.materials_summary());
     if p.undercut() > 0.0 {
         println!(
             "Etched copper   : narrow width {:.2} um, undercut {:.2} um per side, flank angle {:.1} deg",
@@ -79,6 +80,20 @@ fn print_mode(p: &PlanarParams, loss: &LossModel, split: &Split) {
     let lo = loss.at(p.f);
     let (ac, ad) = (lo.alpha_c * NP2DB / 1000.0, lo.alpha_d * NP2DB / 1000.0);
     println!("Conductor loss  = {ac:8.5} dB/mm  ({:.4} dB/in)", ac * 25.4);
+    if loss.finish.is_some() {
+        let af = lo.alpha_c_finish * NP2DB / 1000.0;
+        println!(
+            "  on finished   = {af:8.5} dB/mm  ({:.4} dB/in), Rs {:.3} mOhm/sq",
+            af * 25.4,
+            lo.rs_finish * 1e3
+        );
+        println!(
+            "  on bare copper= {:8.5} dB/mm  ({:.4} dB/in), Rs {:.3} mOhm/sq",
+            ac - af,
+            (ac - af) * 25.4,
+            lo.rs * 1e3
+        );
+    }
     println!("Dielectric loss = {ad:8.5} dB/mm  ({:.4} dB/in)", ad * 25.4);
     println!("Total loss      = {:8.5} dB/mm  ({:.4} dB/in)", ac + ad, (ac + ad) * 25.4);
     println!("Ground split                     E-field   Return current (HF)");

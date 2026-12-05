@@ -23,6 +23,7 @@
   --accent: #1f6feb;
   --accent-text: #ffffff;
   --danger: #c62828;
+  --warn: #9a5b00;
   --ok: #2e7d32;
   --field: #ffffff;
   --sk-bg: #fafafa;
@@ -31,6 +32,8 @@
   --sk-upper: #e6c97a;
   --sk-lower: #7fb0e6;
   --sk-custom: #93d17f;
+  --sk-mask: #3fa88a;
+  --sk-finish: #b8901a;
   --sk-conductor: #d9824f;
   --sk-conductor-edge: #8a4a25;
   --sk-signal: #1f5fbf;
@@ -51,6 +54,7 @@
     --accent: #5b9bff;
     --accent-text: #0b1220;
     --danger: #ff7b72;
+    --warn: #f0b350;
     --ok: #6fd07a;
     --field: #141a23;
     --sk-bg: #1c1c1c;
@@ -59,6 +63,8 @@
     --sk-upper: #6e5c28;
     --sk-lower: #2d5c91;
     --sk-custom: #3d6e35;
+    --sk-mask: #1f6b5a;
+    --sk-finish: #f2cc4d;
     --sk-conductor: #a8582c;
     --sk-conductor-edge: #f0b088;
     --sk-signal: #3f88e8;
@@ -78,6 +84,7 @@
   --accent: #5b9bff;
   --accent-text: #0b1220;
   --danger: #ff7b72;
+  --warn: #f0b350;
   --ok: #6fd07a;
   --field: #141a23;
   --sk-bg: #1c1c1c;
@@ -86,6 +93,8 @@
   --sk-upper: #6e5c28;
   --sk-lower: #2d5c91;
   --sk-custom: #3d6e35;
+  --sk-mask: #1f6b5a;
+  --sk-finish: #f2cc4d;
   --sk-conductor: #a8582c;
   --sk-conductor-edge: #f0b088;
   --sk-signal: #3f88e8;

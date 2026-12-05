@@ -70,6 +70,27 @@ test('every tab shows its view', async ({ page }) => {
   const box = (await loss.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator('.readout')).toContainText('Total:');
+  // a logarithmic frequency axis from f min (1 MHz unless changed), labelled with units
+  const fmin = page.getByLabel('f min', { exact: true });
+  await expect(fmin).toHaveCount(0);
+  await page.getByLabel('Log f').check();
+  await expect(fmin).toHaveValue('1');
+  await expect(page.getByLabel('f min unit')).toHaveValue('MHz');
+  await expect(loss).toContainText('1 MHz');
+  await expect(loss).not.toContainText('1 kHz');
+  await expect(loss).toContainText('1 GHz');
+  await fmin.fill('1');
+  await page.getByLabel('f min unit').selectOption('kHz');
+  await expect(loss).toContainText('1 kHz');
+  await fmin.fill('0');
+  await expect(fmin).toHaveClass(/invalid/);
+  await expect(loss).toContainText('1 MHz');
+  await expect(loss.locator('path.total')).toHaveAttribute('d', /^M/);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator('.readout')).toContainText('Total:');
+  await page.getByLabel('Log f').uncheck();
+  await expect(fmin).toHaveCount(0);
+  await expect(loss).not.toContainText('1 MHz');
 
   await tab(page, 'Field').click();
   await expect(page.getByRole('img', { name: 'Field in the cross-section' })).toBeVisible();
@@ -228,6 +249,88 @@ test('etched flanks: fields follow the choice and zero thickness, and the analys
   await analyze(page);
   await tab(page, 'Results').click();
   await expect(page.locator('.report')).toContainText('width difference 20.00 um');
+  expect(errors).toEqual([]);
+});
+
+test('a solder mask on an outer layer: its fields, the sketch and the report', async ({ page }) => {
+  const errors = watchErrors(page);
+  // only an outer layer has one
+  const mask = page.getByLabel('With solder mask', { exact: true });
+  await expect(mask).toHaveCount(0);
+  await page.getByRole('group', { name: 'Presets' }).getByRole('button', { name: 'Microstrip', exact: true }).click();
+  // the group is there on an outer layer, with only the switch until the mask is on
+  await expect(page.locator('details', { hasText: 'Solder mask' })).toBeVisible();
+  await expect(mask).toBeVisible();
+  await expect(page.locator('#p-mask_t')).toHaveCount(0);
+  await mask.check();
+  await expect(page.locator('#p-mask_t')).toHaveValue('20');
+  await expect(page.locator('#p-er_mask')).toHaveValue('3.8');
+  await page.locator('#p-mask_open').fill('100');
+
+  await analyze(page);
+  await expect(page.locator('.report')).toContainText(
+    'solder mask 20.00 um, conformal, cutout 100.00 um from each signal centre',
+  );
+  await tab(page, 'Cross-section').click();
+  await expect(page.locator('svg.sketch rect[fill="var(--sk-mask)"]').first()).toBeVisible();
+  await expect(page.locator('svg.sketch')).toContainText('cutout');
+  await expect(page.locator('svg.sketch')).toContainText('solder mask');
+
+  // an upper half takes the mask away again
+  await page.getByLabel('Upper half (else air above)').check();
+  await expect(mask).toHaveCount(0);
+  await expect(page.locator('#p-mask_t')).toHaveCount(0);
+  await expect(page.locator('svg.sketch rect[fill="var(--sk-mask)"]')).toHaveCount(0);
+  expect(errors).toEqual([]);
+});
+
+test('a surface finish on exposed copper: the field, the sketch, the loss split and the nickel', async ({ page }) => {
+  const errors = watchErrors(page);
+  const finish = page.locator('#p-finish');
+  // an inner layer has no exposed copper
+  await expect(finish).toHaveCount(0);
+  await page.getByRole('group', { name: 'Presets' }).getByRole('button', { name: 'Microstrip', exact: true }).click();
+  await expect(finish).toBeVisible();
+  await finish.selectOption({ label: 'ENIG' });
+  await tab(page, 'Cross-section').click();
+  await expect(page.locator('svg.sketch [fill="var(--sk-finish)"]').first()).toBeVisible();
+  await expect(page.locator('svg.sketch')).toContainText('surface finish');
+  // a mask without cutout covers all of it: the field goes, and comes back with a cutout
+  await page.getByLabel('With solder mask', { exact: true }).check();
+  await expect(finish).toHaveCount(0);
+  await page.locator('#p-mask_open').fill('50');
+  await expect(finish).toBeVisible();
+  // plated before the mask, the finish lies under it too: also without a cutout
+  await page.locator('#p-mask_open').fill('0');
+  await expect(finish).toHaveCount(0);
+  await page.getByLabel('Finish under the mask too').check();
+  await expect(finish).toBeVisible();
+  await page.getByLabel('Finish under the mask too').uncheck();
+  await page.getByLabel('With solder mask', { exact: true }).uncheck();
+
+  await page.locator('#p-f').fill('10');
+  await analyze(page);
+  await expect(page.locator('.description')).toContainText('finish ENIG');
+  await tab(page, 'Results').click();
+  await expect(page.getByText('on finished faces', { exact: true })).toBeVisible();
+  await tab(page, 'Loss vs f').click();
+  await expect(page.locator('path.line.finish')).toBeVisible();
+  await expect(page.locator('.legend')).toContainText('on finished faces');
+
+  // the nickel's permeability is shown; an own metal takes a constant one
+  await page.getByRole('button', { name: 'Materials…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Materials' });
+  await dialog.getByRole('tab', { name: 'Metals' }).click();
+  await dialog.getByRole('option', { name: 'Electroless nickel (Ni-P, ENIG)' }).click();
+  await expect(dialog).toContainText('5.7 below 2.5 GHz, 1.4 above');
+  await dialog.getByRole('button', { name: 'New metal' }).click();
+  await dialog.getByLabel('Permeability').fill('0.5');
+  await dialog.getByLabel('Name').fill('Magnetic thing');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('the permeability mu_r must be at least 1')).toBeVisible();
+  await dialog.getByLabel('Permeability').fill('3');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("Saved 'Magnetic thing'.")).toBeVisible();
   expect(errors).toEqual([]);
 });
 
@@ -427,3 +530,202 @@ test('Z0 and Zdiff have target values of their own, also after a reload', async 
   await expect(page.getByLabel('Target Z0')).toHaveValue('47');
 });
 
+
+test('a library material fills and locks its fields, and custom keeps the values', async ({ page }) => {
+  const errors = watchErrors(page);
+  const er2 = page.locator('#p-er2');
+  const mat2 = page.locator('#p-mat2');
+  const listed = page.getByRole('listbox', { name: 'Materials' }).getByRole('option');
+  await expect(er2).toBeEnabled();
+  await expect(mat2).toHaveValue('Custom');
+  // typing filters the list (fuzzy), Enter picks the best match
+  await mat2.click();
+  await expect(page.getByRole('listbox', { name: 'Materials' })).toBeVisible();
+  // Custom, then the materials by name; built-in ones are tagged
+  await expect(listed.first()).toHaveText('Custom');
+  expect((await listed.allTextContents()).slice(1, 3)).toEqual(['AGC fastRise FR-27-0040-43F (prepreg)built-in', 'AGC fastRise FR-28-0040-50 (prepreg)built-in']);
+  await mat2.fill('4003');
+  await expect(listed).toHaveText(['Rogers RO4003Cbuilt-in', 'Save as material…', 'Manage materials…']);
+  await mat2.press('Enter');
+  await expect(page.getByRole('listbox', { name: 'Materials' })).toHaveCount(0);
+  await expect(mat2).toHaveValue('Rogers RO4003C');
+  await expect(er2).toBeDisabled();
+  // the values at the frequency of the analysis (1 GHz), named next to them; the data sheet's at 10 GHz
+  const lower = page.locator('details', { hasText: 'Lower half' });
+  await expect(er2).toHaveValue('3.56');
+  await expect(lower.getByText('@ 1 GHz')).toHaveCount(2);
+  await page.getByLabel('Frequency', { exact: true }).fill('10');
+  await expect(er2).toHaveValue('3.55');
+  await expect(page.locator('#p-tand2')).toHaveValue('0.00270');
+  await expect(lower.getByText('@ 10 GHz')).toHaveCount(2);
+  // a click on an option picks it; the list has only the field's class
+  await page.locator('#p-mat_cond').click();
+  await expect(listed.filter({ hasText: 'Rogers' })).toHaveCount(0);
+  await listed.filter({ hasText: 'Gold' }).click();
+  await expect(page.locator('#p-sigma')).toHaveValue('41');
+  await expect(page.locator('details', { hasText: 'Conductor' }).getByText(/^@/)).toHaveCount(0);
+  // no match, and Escape keeps the material
+  await mat2.click();
+  await mat2.fill('zzz');
+  await expect(page.getByRole('listbox', { name: 'Materials' })).toContainText('No match');
+  await mat2.press('Escape');
+  await expect(mat2).toHaveValue('Rogers RO4003C');
+  await analyze(page);
+  await expect(page.locator('.description')).toContainText('Rogers RO4003C (er 3.55, tan d 0.0027)');
+  await expect(page.locator('.description')).toContainText('Gold (41 MS/m)');
+  // kept after a reload
+  await page.reload();
+  await expect(mat2).toHaveValue('Rogers RO4003C', { timeout: 30_000 });
+  await expect(er2).toBeDisabled();
+  // custom (with the arrow keys) unlocks and keeps the values of the material
+  await mat2.click();
+  await mat2.fill('cust');
+  await mat2.press('ArrowDown');
+  await mat2.press('ArrowUp');
+  await mat2.press('Enter');
+  await expect(mat2).toHaveValue('Custom');
+  await expect(er2).toBeEnabled();
+  await expect(er2).toHaveValue('3.55');
+  await expect(lower.getByText(/^@/)).toHaveCount(0);
+  // a screenshot of the open list, to look at
+  await mat2.click();
+  await mat2.fill('rogers');
+  await mat2.press('Enter');
+  await page.getByLabel('Frequency', { exact: true }).fill('2.45');
+  await page.screenshot({ path: test.info().outputPath('material-picker.png') });
+  expect(errors).toEqual([]);
+});
+
+test('own materials are made, picked, kept, exported and deleted in the material dialog', async ({ page }) => {
+  const errors = watchErrors(page);
+  const mat2 = page.locator('#p-mat2');
+  const er2 = page.locator('#p-er2');
+  const dialog = page.getByRole('dialog', { name: 'Materials' });
+  // "Save as material…" takes the typed values
+  await er2.fill('3.4');
+  await mat2.click();
+  // the entries below the materials: ArrowUp wraps to the last ones
+  await mat2.press('ArrowUp');
+  await mat2.press('ArrowUp');
+  await expect(page.locator('li.active')).toHaveText('Save as material…');
+  await mat2.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('er', { exact: true })).toHaveValue('3.4');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('the material needs a name')).toBeVisible();
+  await dialog.getByLabel('Name').fill('Rogers RO4350B');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('is the name of a built-in material')).toBeVisible();
+  await dialog.getByLabel('Name').fill('House prepreg');
+  // a laminate: Djordjevic-Sarkar through er and tan d at 1 GHz
+  await dialog.getByLabel('Model').selectOption('Wideband');
+  await expect(dialog.getByLabel('At', { exact: true })).toHaveValue('1');
+  await expect(dialog.getByRole('img', { name: 'er over frequency' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("Saved 'House prepreg'.")).toBeVisible();
+  // own and built-in materials in one list, by name; only the built-in ones are marked
+  const names = await dialog.getByRole('listbox', { name: 'All materials' }).getByRole('option').allTextContents();
+  expect(names.slice(0, 2)).toEqual(['AGC fastRise FR-27-0040-43F (prepreg)built-in', 'AGC fastRise FR-28-0040-50 (prepreg)built-in']);
+  expect(names).toContain('House prepreg');
+  expect(names.indexOf('House prepreg')).toBe(names.indexOf('Generic LPI solder maskbuilt-in') + 1);
+  // export downloads the own materials
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export…' }).click();
+  expect((await download).suggestedFilename()).toBe('materials.json');
+  // an unsaved edit asks before closing
+  await dialog.getByLabel('er', { exact: true }).fill('3.3');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
+  await expect(dialog).toHaveCount(0);
+  // the field picked it and shows its values at the analysis frequency
+  await expect(mat2).toHaveValue('House prepreg');
+  await expect(er2).toBeDisabled();
+  await expect(er2).toHaveValue('3.40');
+  // the solver gets it inline
+  await analyze(page);
+  await expect(page.locator('.description')).toContainText('House prepreg (er 3.4');
+  // kept after a reload, and searchable among the others
+  await page.reload();
+  await expect(mat2).toHaveValue('House prepreg', { timeout: 30_000 });
+  await page.locator('#p-mat1').click();
+  await page.locator('#p-mat1').fill('house');
+  await expect(page.getByRole('listbox', { name: 'Materials' }).getByRole('option').first()).toHaveText('House prepreg');
+  await page.locator('#p-mat1').press('Escape');
+  // deleted from the toolbar's dialog: the field becomes Custom and keeps the values
+  await page.getByRole('button', { name: 'Materials…' }).click();
+  // dielectrics and metals on two tabs
+  const entries = dialog.getByRole('listbox', { name: 'All materials' });
+  await expect(dialog.getByRole('tab', { name: 'Dielectrics' })).toHaveAttribute('aria-selected', 'true');
+  await expect(entries.getByRole('option', { name: 'Copper' })).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Metals' }).click();
+  await expect(entries.getByRole('option', { name: 'Copper' })).toBeVisible();
+  await expect(entries.getByRole('option', { name: 'House prepreg' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'New metal' })).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Dielectrics' }).click();
+  await dialog.getByRole('option', { name: 'House prepreg' }).click();
+  await page.screenshot({ path: test.info().outputPath('materials-dialog-edit.png') });
+  // the question is a small dialog on top: the material dialog itself stays as it is
+  const box = await dialog.boundingBox();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  const ask = page.getByRole('dialog', { name: 'Delete material?' });
+  await expect(ask).toContainText('It is used by Material (lower half).');
+  expect(await dialog.boundingBox()).toEqual(box);
+  await page.screenshot({ path: test.info().outputPath('materials-delete.png') });
+  // Escape cancels, a second try deletes
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await ask.getByRole('button', { name: 'Delete' }).click();
+  await expect(entries.getByRole('option', { name: 'House prepreg' })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('materials-dialog.png') });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(mat2).toHaveValue('Custom');
+  await expect(er2).toBeEnabled();
+  await expect(er2).toHaveValue('3.40');
+  expect(errors).toEqual([]);
+});
+
+test('a measured table is pasted into a new dielectric, previewed, and swept in the loss plot', async ({ page }) => {
+  const errors = watchErrors(page);
+  const dialog = page.getByRole('dialog', { name: 'Materials' });
+  await page.getByRole('button', { name: 'Materials…' }).click();
+  await dialog.getByRole('button', { name: 'New dielectric' }).click();
+  await dialog.getByLabel('Name').fill('Measured core');
+  await dialog.getByLabel('Model').selectOption('Table');
+  await dialog.getByRole('button', { name: 'Paste rows…' }).click();
+  await dialog.getByLabel('Pasted rows').fill('f\tDk\tDf\n0,1\t3,7\t0,01\n1\t3,6\t0,012\nbad line\n10\t3,5\t0,015');
+  await dialog.getByRole('button', { name: 'Take rows' }).click();
+  await expect(dialog.getByText('Pasted 3 rows (header skipped); skipped line 4')).toBeVisible();
+  await expect(dialog.getByLabel('Dk of row 2')).toHaveValue('3.6');
+  // the preview, with the values at the analysis frequency (1 GHz: a row)
+  await expect(dialog.getByRole('img', { name: 'tan d over frequency' })).toBeVisible();
+  await expect(dialog.getByText('At the analysis frequency (1 GHz): er 3.6, tan d 0.012')).toBeVisible();
+  // the pointer over a plot reads its value off at that frequency
+  await dialog.getByRole('img', { name: 'tan d over frequency' }).hover();
+  await expect(dialog.getByText(/^At the hovered frequency \([\d.]+ [kMGT]?Hz\): er [\d.]+, tan d [\d.]+$/)).toBeVisible();
+  await dialog.getByRole('img', { name: 'er over frequency' }).hover({ position: { x: 5, y: 5 } });
+  await expect(dialog.getByText('Point at a plot to read off its values.')).toBeVisible();
+  // a row out of order is sorted on save; a bad cell names its row
+  await dialog.getByLabel('Df of row 3').fill('x');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("row 3: 'x' is not a number")).toBeVisible();
+  await dialog.getByLabel('Df of row 3').fill('0.015');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("Saved 'Measured core'.")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('materials-table.png') });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  // picked for the lower half (the upper half the same)
+  const mat2 = page.locator('#p-mat2');
+  await mat2.click();
+  await mat2.fill('measured');
+  await mat2.press('Enter');
+  await expect(mat2).toHaveValue('Measured core');
+  await expect(page.locator('#p-er2')).toHaveValue('3.60');
+  await analyze(page);
+  await tab(page, 'Loss vs f').click();
+  await expect(page.getByText(/er, tan d of the materials at each frequency/)).toBeVisible();
+  // the default plot runs to 20 GHz, past the table
+  await expect(page.getByText('Outside 0.1 to 10 GHz a material table holds its end values.')).toBeVisible();
+  expect(errors).toEqual([]);
+});

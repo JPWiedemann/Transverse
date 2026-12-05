@@ -2,6 +2,7 @@
 //! elements of the core, and the adaptive refinement of a section. What the line types share. A symmetric
 //! structure can be solved on one half of its section ([`half`]).
 
+pub mod boundary;
 pub mod half;
 
 use transverse_core::fem::{self, FemInput, Level, LevelRun, Order, Solved};
@@ -9,6 +10,8 @@ use transverse_core::modes::CapMatrices;
 use transverse_core::{Ctl, TvResult};
 use transverse_geom::CrossSection;
 use transverse_mesh::Mesh;
+
+pub use boundary::BoundaryShare;
 
 /// Fraction of the squared error indicator that the refined elements carry (Doerfler marking).
 const MARK_FRACTION: f64 = 0.5;

@@ -9,6 +9,7 @@ impl PlanarParams {
     /// * `upper_same`: the upper dielectric has the permittivity and loss tangent of the lower one.
     /// * no upper half: air above the copper, without ground plane 1 and via fence 1. The height `h1` then has
     ///   no physical meaning; it only steers mesh and domain sizes and takes the value of `h2`.
+    /// * a solder mask exists only on an outer layer, without an upper half.
     /// * copper without thickness has no flanks to etch.
     /// * via fences stand on the coplanar ground; without it there are only the side walls from plane to plane.
     ///
@@ -17,11 +18,21 @@ impl PlanarParams {
         let mut e = self.clone();
         if e.upper_same {
             (e.er1, e.tand1) = (e.er2, e.tand2);
+            e.materials.upper = e.materials.lower.clone();
         }
         if !e.upper {
             (e.er1, e.tand1) = (1.0, 0.0);
             e.h1 = e.h2;
             (e.plane1, e.fence1) = (false, false);
+        } else {
+            e.mask = false;
+        }
+        // a finish only where copper is exposed: an outer layer, and not everything under the mask
+        if !e.mask {
+            e.finish_under_mask = false;
+        }
+        if e.upper || (e.mask && e.mask_open <= 0.0 && !e.finish_under_mask) {
+            e.finish = crate::materials::BARE.into();
         }
         if e.t.is_nan() || e.t <= 0.0 {
             e.etch = EtchMode::Rect;

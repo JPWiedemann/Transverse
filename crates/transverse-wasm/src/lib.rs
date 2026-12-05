@@ -19,6 +19,8 @@ use transverse_lines::render::raster::{self, FieldMode, Legend, RasterSpec};
 use transverse_lines::{find_model, registry};
 use wasm_bindgen::prelude::*;
 
+mod materials;
+
 fn js_err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
@@ -139,6 +141,7 @@ struct Summary<'a> {
     report: &'a str,
     sheet: &'a transverse_lines::results::ResultSheet,
     accuracy: &'a Option<transverse_core::quasistatic::Accuracy>,
+    dielectrics: &'a transverse_lines::model::DielectricInfo,
     has_field: bool,
 }
 
@@ -197,7 +200,8 @@ pub fn colormap(name: &str) -> Result<Vec<u8>, JsError> {
 }
 
 /// Column order of [`AnalysisHandle::sample`]; a row is one frequency.
-pub const SAMPLE_COLUMNS: [&str; 9] = ["z0", "beta", "alpha_c", "alpha_d", "r", "g", "rs", "krough", "delta"];
+pub const SAMPLE_COLUMNS: [&str; 10] =
+    ["z0", "beta", "alpha_c", "alpha_d", "r", "g", "rs", "krough", "delta", "alpha_c_finish"];
 
 /// The result of an analysis or synthesis, kept inside the module; the frontend asks for what it shows.
 #[wasm_bindgen]
@@ -218,6 +222,7 @@ impl AnalysisHandle {
             report: &self.analysis.report,
             sheet: &self.analysis.sheet,
             accuracy: &self.analysis.accuracy,
+            dielectrics: &self.analysis.dielectrics,
             has_field: self.analysis.field.is_some(),
         })
     }
@@ -233,7 +238,18 @@ impl AnalysisHandle {
         let freq = self.analysis.freq.get(mode).ok_or_else(|| js_err(format!("there is no mode {mode}")))?;
         let mut out = Vec::with_capacity(freqs.len() * SAMPLE_COLUMNS.len());
         for p in freq.sample(freqs) {
-            out.extend([p.z0, p.beta, p.alpha_c, p.alpha_d, p.r, p.g, p.rs, p.krough, p.delta]);
+            out.extend([
+                p.z0,
+                p.beta,
+                p.alpha_c,
+                p.alpha_d,
+                p.r,
+                p.g,
+                p.rs,
+                p.krough,
+                p.delta,
+                p.alpha_c_finish,
+            ]);
         }
         Ok(out)
     }
