@@ -286,3 +286,21 @@ fn model() -> LossModel {
         finish: None,
     }
 }
+
+#[test]
+fn fit_uses_only_the_plotted_frequencies() {
+    let m = model();
+    let top = |f0: f64, f1: f64| y_fit(&m, f0, f1);
+    // zoomed out beyond f max (20 GHz) on both axes: y fits the curves up to f max, not the view's right edge
+    let lin = LossView { bounds: Some([-10.0, 60.0, 0.0, 1.0]), ..LossView::default() };
+    let b = lin.fit_bounds(&m, 1e9);
+    assert_eq!((b[0], b[1]), (-10.0, 60.0));
+    assert!((b[3] - top(0.0, 20.0)).abs() < 1e-15 && b[3] < top(0.0, 60.0));
+    let log = LossView { log: true, bounds: Some([-5.0, 3.0, 0.0, 1.0]), ..LossView::default() };
+    let b = log.fit_bounds(&m, 1e9);
+    assert_eq!((b[0], b[1]), (-5.0, 3.0));
+    assert!((b[3] - top(1e-3, 20.0)).abs() < 1e-15);
+    // zoomed in: the visible part
+    let inside = LossView { log: true, bounds: Some([-1.0, 0.5, 0.0, 1.0]), ..LossView::default() };
+    assert!((inside.fit_bounds(&m, 1e9)[3] - top(0.1, 10f64.powf(0.5))).abs() < 1e-15);
+}

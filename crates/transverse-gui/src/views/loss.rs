@@ -243,6 +243,18 @@ impl LossView {
         [axis.x(f0), axis.x(f1), 0.0, y_fit(freq, f0, f1)]
     }
 
+    /// View of the "Fit" button in plot coordinates: the visible frequency range, y scaled to the curves in it.
+    /// Only the plotted frequencies count (f min or 0 to the end of the plot), never a zoomed-out view beyond
+    /// them.
+    pub fn fit_bounds(&self, freq: &dyn FreqResponse, floor_hz: f64) -> [f64; 4] {
+        let fmax = self.effective_fmax_hz(floor_hz);
+        let axis = self.axis(fmax);
+        let (f_lo, f_hi) = (axis.fmin_ghz(), fmax / 1e9);
+        let [x0, x1, ..] = self.bounds.unwrap_or([axis.x(f_lo), axis.x(f_hi), 0.0, 0.0]);
+        let clamp = |x: f64| axis.ghz(x).clamp(f_lo, f_hi);
+        [x0, x1, 0.0, y_fit(freq, clamp(x0), clamp(x1))]
+    }
+
     pub fn load(&mut self, ui: &BTreeMap<String, serde_json::Value>) {
         if let Some(t) = ui.get("fmax_text").and_then(|v| v.as_str()) {
             self.fmax_text = t.to_string();
@@ -302,10 +314,7 @@ impl LossView {
                 .on_hover_text("keep the frequency range, scale y to the curves in it")
                 .clicked()
             {
-                let axis = self.axis(fmax);
-                let full = [axis.x(axis.fmin_ghz()), axis.x(fmax / 1e9), 0.0, 0.0];
-                let [x0, x1, ..] = self.bounds.unwrap_or(full);
-                self.pending = Some([x0, x1, 0.0, y_fit(freq, axis.ghz(x0), axis.ghz(x1))]);
+                self.pending = Some(self.fit_bounds(freq, floor));
             }
             let range = if self.log { "f min to f max" } else { "0 to f max" };
             if ui.button("Full range").on_hover_text(range).clicked() {
