@@ -15,6 +15,53 @@ export const RANGE_MARGIN = 1.02;
 export const NP2DB = 20 / Math.LN10;
 export const MM_PER_INCH = 25.4;
 
+/** Lowest frequency of a logarithmic axis [Hz]: DC has no place on it. */
+export const LOG_FMIN_HZ = 1e3;
+
+/** The frequency axis (port of `FreqAxis` in transverse-gui/views/loss.rs): plot x from a frequency in GHz and
+ * back; a logarithmic axis plots log10(f / GHz). */
+export class FreqAxis {
+  constructor(readonly log: boolean) {}
+
+  x(fGhz: number): number {
+    return this.log ? Math.log10(Math.max(fGhz, LOG_FMIN_HZ / 1e9)) : fGhz;
+  }
+
+  ghz(x: number): number {
+    return this.log ? 10 ** x : x;
+  }
+
+  /** The lower end of the full range [GHz]: 0, or 1 kHz on a logarithmic axis. */
+  fminGhz(): number {
+    return this.log ? LOG_FMIN_HZ / 1e9 : 0;
+  }
+
+  /** The frequencies of the curves [Hz] up to `fmaxHz`: evenly spaced, or evenly in the logarithm from 1 kHz. */
+  sweep(fmaxHz: number): number[] {
+    if (!this.log || fmaxHz <= LOG_FMIN_HZ) return sweep(fmaxHz, POINTS);
+    const [a, b] = [Math.log(LOG_FMIN_HZ), Math.log(fmaxHz)];
+    return Array.from({ length: POINTS }, (_, k) => Math.exp(a + ((b - a) * k) / (POINTS - 1)));
+  }
+}
+
+/** A frequency in the largest unit that keeps it at 1 or more, e.g. "1 kHz", "100 MHz", "2.5 GHz". */
+export function freqLabel(hz: number): string {
+  const [u, k] = [...FREQ_UNITS].reverse().find(([, k]) => hz >= k * (1 - 1e-9)) ?? FREQ_UNITS[0]!;
+  return `${formatG(hz / k)} ${u}`;
+}
+
+/** Ticks of a logarithmic axis between the plot x `lo` and `hi`: every decade, labelled; with few decades also
+ * 2..9 times each, unlabelled (minor). */
+export function logTicks(lo: number, hi: number): { value: number; label: string; minor: boolean }[] {
+  const out: { value: number; label: string; minor: boolean }[] = [];
+  if (!(hi > lo)) return out;
+  for (let d = Math.floor(lo); d <= Math.ceil(hi); d++) {
+    out.push({ value: d, label: freqLabel(10 ** d * 1e9), minor: false });
+    if (hi - lo < 6) for (let k = 2; k < 10; k++) out.push({ value: d + Math.log10(k), label: '', minor: true });
+  }
+  return out.filter((t) => t.value >= lo && t.value <= hi);
+}
+
 /** `n` frequencies from `fmax / n` to `fmax`. */
 export function sweep(fmaxHz: number, n: number): number[] {
   return Array.from({ length: n }, (_, k) => (fmaxHz * (k + 1)) / n);

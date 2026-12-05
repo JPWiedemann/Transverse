@@ -51,6 +51,7 @@
   let tab = $state<Tab>('cross-section');
   let lossFmaxText = $state(settings.lossFmaxText);
   let lossFmaxUnit = $state(settings.lossFmaxUnit);
+  let lossLog = $state(settings.lossLog);
   let fieldMode = $state<FieldMode>(settings.fieldMode);
   let showEq = $state(settings.showEq);
   let showMesh = $state(settings.showMesh);
@@ -127,6 +128,7 @@
     settings.units = units;
     settings.lossFmaxText = lossFmaxText;
     settings.lossFmaxUnit = lossFmaxUnit;
+    settings.lossLog = lossLog;
     settings.fieldMode = fieldMode;
     settings.showEq = showEq;
     settings.showMesh = showMesh;
@@ -409,6 +411,8 @@
               lossFmaxText = t;
               lossFmaxUnit = u;
             }}
+            log={lossLog}
+            onLog={(on) => (lossLog = on)}
           />
         {/if}
       {:else}

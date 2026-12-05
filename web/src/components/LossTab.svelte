@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Engine } from '../lib/engine';
   import {
-    POINTS,
+    FreqAxis,
     curvesFrom,
     effectiveFmaxHz,
     fmaxHz,
@@ -9,7 +9,7 @@
     lossAxes,
     readoutText,
     tableRangeNote,
-    sweep,
+    logTicks,
     yTop,
     type Curves,
     type UnitSystem,
@@ -38,31 +38,36 @@
     onFmax: (text: string, unit: string) => void;
     /** How the dielectrics change with frequency. */
     dielectrics?: DielectricInfo;
+    /** Logarithmic frequency axis (from 1 kHz). */
+    log: boolean;
+    onLog: (on: boolean) => void;
   }
-  let { engine, canSample, generation, mode, impedance, fHz, formFHz, units, fmaxText, fmaxUnit, onFmax, dielectrics }: Props = $props();
+  let { engine, canSample, generation, mode, impedance, fHz, formFHz, units, fmaxText, fmaxUnit, onFmax, dielectrics, log, onLog }: Props =
+    $props();
 
   const floor = $derived(Math.max(fHz, formFHz ?? 0));
   const entryHz = $derived(fmaxHz(fmaxText, fmaxUnit));
   const fmax = $derived(effectiveFmaxHz(entryHz, floor));
   const axes = $derived(lossAxes(units));
   const bad = $derived(parseNumber(fmaxText) === undefined);
+  const axis = $derived(new FreqAxis(log));
 
   let curves = $state<Curves | undefined>();
   let error = $state('');
-  let view = $state<View>([0, 20, 0, 1]); // GHz, GHz, dB/mm, dB/mm
+  let view = $state<View>([0, 20, 0, 1]); // plot x (GHz, or log10 of GHz), dB/mm
   let hoverX = $state<number | undefined>();
   let readout = $state('');
 
   // curves for the current result and range
   $effect(() => {
-    const [fm, gen, ok, m] = [fmax, generation, canSample, mode];
+    const [fm, gen, ok, m, ax] = [fmax, generation, canSample, mode, axis];
     void gen;
     if (!ok) {
       curves = undefined;
       return;
     }
     let stale = false;
-    const fs = sweep(fm, POINTS);
+    const fs = ax.sweep(fm);
     engine
       .sample(m, fs)
       .then((data) => {
@@ -82,7 +87,7 @@
   // loss at the cursor frequency, evaluated exactly by the module (not read off the curves)
   let seq = 0;
   $effect(() => {
-    const x = hoverX;
+    const x = hoverX === undefined ? undefined : axis.ghz(hoverX);
     if (x === undefined || x <= 0 || !canSample) {
       readout = '';
       return;
@@ -97,23 +102,27 @@
   });
 
   function fullRange() {
-    if (curves) view = [0, fmax / 1e9, 0, yTop(curves.total)];
+    if (curves) view = [axis.x(axis.fminGhz()), axis.x(fmax / 1e9), 0, yTop(curves.total)];
   }
 
   function fit() {
     if (!curves) return;
     const [x0, x1] = view;
-    const inside = curves.total.filter((_, i) => (curves!.f[i] ?? 0) >= x0 && (curves!.f[i] ?? 0) <= x1);
+    const inside = curves.total.filter((_, i) => {
+      const x = axis.x(curves!.f[i] ?? 0);
+      return x >= x0 && x <= x1;
+    });
     view = [x0, x1, 0, yTop(inside)];
   }
 
-  const xTicks = (lo: number, hi: number, n: number): Tick[] => ticks(lo, hi, n).map((v) => ({ value: v, label: formatG(v) }));
+  const xTicks = (lo: number, hi: number, n: number): Tick[] =>
+    log ? logTicks(lo, hi) : ticks(lo, hi, n).map((v) => ({ value: v, label: formatG(v) }));
   // the axis shows the unit system's unit; the data is dB/mm
   const yTicks = (lo: number, hi: number, n: number): Tick[] =>
     ticks(lo * axes.k, hi * axes.k, n).map((v) => ({ value: v / axes.k, label: formatG(v) }));
 
   const path = (geo: Geometry, ys: number[]): string =>
-    curves ? curves.f.map((f, i) => `${i === 0 ? 'M' : 'L'}${geo.sx(f).toFixed(1)},${geo.sy(ys[i] ?? 0).toFixed(1)}`).join('') : '';
+    curves ? curves.f.map((f, i) => `${i === 0 ? 'M' : 'L'}${geo.sx(axis.x(f)).toFixed(1)},${geo.sy(ys[i] ?? 0).toFixed(1)}`).join('') : '';
 </script>
 
 <div class="bar">
@@ -130,7 +139,8 @@
     <span class="weak">plot extended past the set frequency ({formatG(floor / 1e9)} GHz)</span>
   {/if}
   <button onclick={fit} disabled={!curves} title="keep the frequency range, scale y to the curves in it">Fit</button>
-  <button onclick={fullRange} disabled={!curves} title="0 to f max">Full range</button>
+  <button onclick={fullRange} disabled={!curves} title={log ? '1 kHz to f max' : '0 to f max'}>Full range</button>
+  <label title="logarithmic frequency axis, from 1 kHz"><input type="checkbox" checked={log} onchange={(e) => onLog(e.currentTarget.checked)} /> Log f</label>
 </div>
 <p class="caption">Loss vs frequency ({impedance[0]} = {impedance[1].toFixed(2)} Ohm; {dielectricCaption(dielectrics)})</p>
 {#if tableRangeNote(dielectrics, fmax)}<p class="warn">{tableRangeNote(dielectrics, fmax)}</p>{/if}
@@ -142,7 +152,7 @@
 {:else}
   <Plot
     bind:view
-    xLabel="Frequency [GHz]"
+    xLabel={log ? 'Frequency' : 'Frequency [GHz]'}
     yLabel={axes.label}
     {xTicks}
     {yTicks}
@@ -157,7 +167,7 @@
         <path d={path(geo, curves.dielectric)} class="line dielectric" />
         <path d={path(geo, curves.total)} class="line total" />
       {/if}
-      <line x1={geo.sx(fHz / 1e9)} x2={geo.sx(fHz / 1e9)} y1={geo.top} y2={geo.top + geo.ih} class="setf" />
+      <line x1={geo.sx(axis.x(fHz / 1e9))} x2={geo.sx(axis.x(fHz / 1e9))} y1={geo.top} y2={geo.top + geo.ih} class="setf" />
       {#if hoverX !== undefined}
         <line x1={geo.sx(hoverX)} x2={geo.sx(hoverX)} y1={geo.top} y2={geo.top + geo.ih} class="cursor" />
       {/if}

@@ -70,6 +70,16 @@ test('every tab shows its view', async ({ page }) => {
   const box = (await loss.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator('.readout')).toContainText('Total:');
+  // a logarithmic frequency axis from 1 kHz, labelled with units
+  await expect(loss).not.toContainText('1 kHz');
+  await page.getByLabel('Log f').check();
+  await expect(loss).toContainText('1 kHz');
+  await expect(loss).toContainText('1 GHz');
+  await expect(loss.locator('path.total')).toHaveAttribute('d', /^M/);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator('.readout')).toContainText('Total:');
+  await page.getByLabel('Log f').uncheck();
+  await expect(loss).not.toContainText('1 kHz');
 
   await tab(page, 'Field').click();
   await expect(page.getByRole('img', { name: 'Field in the cross-section' })).toBeVisible();

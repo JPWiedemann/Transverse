@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NP2DB, curvesFrom, dielectricCaption, tableRangeNote, effectiveFmaxHz, fmaxHz, lossAxes, readoutText, sweep, yTop } from './loss';
+import { FreqAxis, LOG_FMIN_HZ, NP2DB, POINTS, freqLabel, logTicks, curvesFrom, dielectricCaption, tableRangeNote, effectiveFmaxHz, fmaxHz, lossAxes, readoutText, sweep, yTop } from './loss';
 
 describe('loss helpers', () => {
   it('sweeps from fmax/n to fmax', () => {
@@ -62,5 +62,31 @@ describe('loss helpers', () => {
     expect(tableRangeNote(info, 1e9)).toBeDefined();
     expect(dielectricCaption(info)).toBe('er, tan d of the materials at each frequency');
     expect(dielectricCaption({ dispersive: false, tables: [] })).toBe('er, tan d constant');
+  });
+
+  it('runs a logarithmic axis from 1 kHz', () => {
+    const log = new FreqAxis(true);
+    const fs = log.sweep(20e9);
+    expect(fs.length).toBe(POINTS);
+    expect(fs[0]! / LOG_FMIN_HZ).toBeCloseTo(1, 12);
+    expect(fs[POINTS - 1]! / 20e9).toBeCloseTo(1, 12);
+    const r = fs[1]! / fs[0]!;
+    expect(fs.every((f, i) => i === 0 || Math.abs(f / fs[i - 1]! / r - 1) < 1e-9)).toBe(true);
+    expect(log.x(1)).toBe(0);
+    expect(log.ghz(log.x(2.5))).toBeCloseTo(2.5, 12);
+    expect(log.x(0)).toBe(log.x(1e-6));
+    expect(log.fminGhz()).toBe(1e-6);
+    const lin = new FreqAxis(false);
+    expect([lin.x(2.5), lin.ghz(2.5), lin.fminGhz()]).toEqual([2.5, 2.5, 0]);
+    expect([freqLabel(1e3), freqLabel(1e8), freqLabel(2.5e9)]).toEqual(['1 kHz', '100 MHz', '2.5 GHz']);
+  });
+
+  it('marks the decades of a logarithmic axis', () => {
+    const few = logTicks(-1, 1);
+    expect(few.filter((t) => !t.minor).map((t) => t.label)).toEqual(['100 MHz', '1 GHz', '10 GHz']);
+    expect(few.some((t) => t.minor && Math.abs(t.value - Math.log10(2)) < 1e-12 && t.label === '')).toBe(true);
+    expect(logTicks(-6, 1.3).every((t) => !t.minor)).toBe(true);
+    expect(logTicks(-6, 1.3)[0]!.label).toBe('1 kHz');
+    expect(logTicks(1, 1)).toEqual([]);
   });
 });
