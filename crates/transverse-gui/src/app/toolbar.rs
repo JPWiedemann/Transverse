@@ -43,6 +43,13 @@ impl App {
                 .response
                 .on_hover_text("Lengths, losses and field strengths in the results and plots");
             ui.weak("Units");
+            ui.add_space(14.0);
+            if ui.button("Materials…").on_hover_text("Own materials: make, edit, import and export").clicked()
+            {
+                let id = None;
+                self.materials_dialog =
+                    Some(super::materials_dialog::MaterialsDialog::open(&self.form.own_materials, id));
+            }
         });
         if self.prefs != before {
             ui.ctx().set_theme(egui_theme(self.prefs.theme));

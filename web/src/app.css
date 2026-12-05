@@ -23,6 +23,7 @@
   --accent: #1f6feb;
   --accent-text: #ffffff;
   --danger: #c62828;
+  --warn: #9a5b00;
   --ok: #2e7d32;
   --field: #ffffff;
   --sk-bg: #fafafa;
@@ -51,6 +52,7 @@
     --accent: #5b9bff;
     --accent-text: #0b1220;
     --danger: #ff7b72;
+    --warn: #f0b350;
     --ok: #6fd07a;
     --field: #141a23;
     --sk-bg: #1c1c1c;
@@ -78,6 +80,7 @@
   --accent: #5b9bff;
   --accent-text: #0b1220;
   --danger: #ff7b72;
+  --warn: #f0b350;
   --ok: #6fd07a;
   --field: #141a23;
   --sk-bg: #1c1c1c;

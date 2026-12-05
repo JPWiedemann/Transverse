@@ -13,6 +13,8 @@ serde.workspace = true
 serde_json.workspace = true
 eframe = { version = "0.37.0", default-features = false, features = ["glow", "default_fonts", "wayland", "x11", "clipboard"] }
 egui_plot = "0.38.0"
+# native open/save dialogs for importing and exporting materials (xdg desktop portal on Linux)
+rfd = { version = "0.18.0", default-features = false, features = ["xdg-portal", "wayland"] }
 
 [[bin]]
 name = "transverse-gui"

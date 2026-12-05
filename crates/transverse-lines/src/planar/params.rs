@@ -1,4 +1,6 @@
 use serde::{Deserialize, Serialize};
+
+use crate::materials::Pick;
 use transverse_core::quasistatic::{FdOptions, MeshSpec};
 use transverse_core::special::k_ratio;
 use transverse_core::{C_LIGHT, TvError, TvResult};
@@ -118,6 +120,18 @@ pub struct PlanarParams {
     pub max_nodes: usize,
     /// Domain extension for open structures [mm], 0 = auto.
     pub margin: f64,
+    /// The materials picked in the form. Their values are already in the number fields above.
+    pub materials: MaterialIds,
+}
+
+/// The materials picked in the form ([`crate::materials::CUSTOM`]: the numbers as typed).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct MaterialIds {
+    pub upper: Pick,
+    pub lower: Pick,
+    pub gap: Pick,
+    pub conductor: Pick,
 }
 
 impl Default for PlanarParams {
@@ -161,6 +175,7 @@ impl Default for PlanarParams {
             richardson: true,
             max_nodes: 600_000,
             margin: 0.0,
+            materials: MaterialIds::default(),
         }
     }
 }

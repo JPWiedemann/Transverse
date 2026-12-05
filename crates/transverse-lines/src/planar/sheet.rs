@@ -262,6 +262,7 @@ pub fn sheet(title: &str, p: &PlanarParams, a: &PlanarFemAnalysis, results: &[Mo
     } else if modes.iter().any(|m| p.t * 1e-3 < 3.0 * m.loss.at(p.f).delta) {
         warnings.push("t < 3 skin depths: the surface resistance model is inaccurate.".to_string());
     }
+    warnings.extend(p.table_warning());
 
     let mut tables = vec![line_table(&modes), frequency_table(p, &modes)];
     tables.extend(split_table(results));

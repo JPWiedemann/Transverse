@@ -1,6 +1,7 @@
 //! The parameter form of the planar line: its fields, when each of them is shown, the synthesis targets and the
 //! preset buttons.
 
+use crate::materials::MaterialClass::{Conductor, Dielectric};
 use crate::model::*;
 
 const STRUCTURE: &str = "Structure";
@@ -62,6 +63,10 @@ const fn num(default: f64, unit: &'static str) -> ParamKind {
     ParamKind::Number { default, unit, scale: 1.0 }
 }
 
+const fn material(class: crate::materials::MaterialClass, fields: &'static [&'static str]) -> ParamKind {
+    ParamKind::Material { class, fields }
+}
+
 const SIGNAL_CHOICES: &[&str] = &["Single", "Differential pair"];
 const GAP_CHOICES: &[&str] = &["upper (or air)", "lower", "custom"];
 const ETCH_CHOICES: &[&str] = &["Rectangular", "Etch factor", "Width difference"];
@@ -69,7 +74,7 @@ const WIDE_CHOICES: &[&str] = &["bottom", "top"];
 const MESH_CHOICES: &[&str] = &["Auto (target error)", "Manual"];
 
 /// Parameter form of the planar line (defaults equal [`PlanarParams::default`]).
-pub(super) static SPECS: [ParamSpec; 37] = [
+pub(super) static SPECS: [ParamSpec; 41] = [
     spec("signals", "Signals", STRUCTURE, ParamKind::Choice(SIGNAL_CHOICES, 0)),
     spec("coplanar", "Coplanar ground", STRUCTURE, ParamKind::Bool(true)),
     spec("upper", "Upper half (else air above)", STRUCTURE, ParamKind::Bool(true)),
@@ -85,18 +90,22 @@ pub(super) static SPECS: [ParamSpec; 37] = [
     when(spec("g", "Via fence distance g", GEO, len(1.0, "mm")), FENCE_DISTANCE),
     when(spec("upper_same", "Same er, tan d as lower", UP, ParamKind::Bool(false)), UPPER),
     when(spec("h1", "Height h1", UP, len(0.204, "mm")), UPPER),
+    when(spec("mat1", "Material", UP, material(Dielectric, &["er1", "tand1"])), OWN_UPPER_MATERIAL),
     when(spec("er1", "er1", UP, num(3.52, "")), OWN_UPPER_MATERIAL),
     when(spec("tand1", "tan d1", UP, num(0.02, "")), OWN_UPPER_MATERIAL),
     when(spec("plane1", "Ground plane 1 (top)", UP, ParamKind::Bool(true)), UPPER),
     when(spec("fence1", "Via fence 1 (coplanar to top)", UP, ParamKind::Bool(true)), UPPER_FENCE),
     spec("h2", "Height h2", LO, len(0.254, "mm")),
+    spec("mat2", "Material", LO, material(Dielectric, &["er2", "tand2"])),
     spec("er2", "er2", LO, num(3.66, "")),
     spec("tand2", "tan d2", LO, num(0.02, "")),
     spec("plane2", "Ground plane 2 (bottom)", LO, ParamKind::Bool(true)),
     when(spec("fence2", "Via fence 2 (coplanar to bottom)", LO, ParamKind::Bool(true)), COPLANAR),
     spec("gap_mode", "Material", GAP, ParamKind::Choice(GAP_CHOICES, 0)),
+    when(spec("mat_gap", "Custom material", GAP, material(Dielectric, &["er_gap", "tand_gap"])), CUSTOM_GAP),
     when(spec("er_gap", "er gap (custom)", GAP, num(3.52, "")), CUSTOM_GAP),
     when(spec("tand_gap", "tan d gap (custom)", GAP, num(0.02, "")), CUSTOM_GAP),
+    spec("mat_cond", "Metal", COND, material(Conductor, &["sigma"])),
     spec("sigma", "Conductivity", COND, ParamKind::Number { default: 5.8e7, unit: "MS/m", scale: 1e6 }),
     spec("rq", "Roughness Rq", COND, len(0.0, "µm")),
     spec("f", "Frequency", FREQ, ParamKind::Frequency { default_hz: 1e9, unit: "GHz" }),

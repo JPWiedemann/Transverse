@@ -9,7 +9,7 @@ use transverse_lines::results::{ResultRow, ResultTable};
 fn analyse(changes: &[(&str, ParamValue)]) -> Analysis {
     let mut set = PlanarLine.defaults();
     for (k, v) in changes {
-        set.set(k, *v);
+        set.set(k, v.clone());
     }
     PlanarLine.analyze(&set, &Ctl::new()).unwrap()
 }

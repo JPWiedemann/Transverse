@@ -9,6 +9,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use transverse_core::units::{self, FREQ_UNITS, LAMBDA, LEN_UNITS, format_g, parse_number};
+use transverse_lines::materials::Material;
 use transverse_lines::model::{LineModel, ParamKind, ParamSet, ParamSpec, ParamValue, Preset, is_visible};
 
 /// Edit state of one parameter.
@@ -21,6 +22,8 @@ pub enum FieldState {
     },
     Flag(bool),
     Choice(usize),
+    /// The id of the picked material ([`transverse_lines::materials::CUSTOM`]: the values as typed).
+    Material(String),
 }
 
 /// Input error with the offending field.
@@ -63,7 +66,7 @@ fn default_unit(spec: &ParamSpec) -> &'static str {
 }
 
 /// Factor from the displayed unit to the internal one.
-fn factor(spec: &ParamSpec, unit: &str, lambda_mm: Option<f64>) -> Option<f64> {
+pub(crate) fn factor(spec: &ParamSpec, unit: &str, lambda_mm: Option<f64>) -> Option<f64> {
     match spec.kind {
         ParamKind::Length { .. } => units::factor(&LEN_UNITS, unit, lambda_mm),
         ParamKind::Frequency { .. } => units::factor(&FREQ_UNITS, unit, None),
@@ -79,12 +82,14 @@ fn is_lambda(unit: &str) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormState {
     pub fields: BTreeMap<&'static str, FieldState>,
+    /// The user's own materials, to pick in material fields (kept in the settings, not per form).
+    pub own_materials: Vec<Material>,
 }
 
 impl FormState {
     /// Form with the line type's defaults in their default display units.
     pub fn new(model: &dyn LineModel) -> Self {
-        let mut s = Self { fields: BTreeMap::new() };
+        let mut s = Self { fields: BTreeMap::new(), own_materials: Vec::new() };
         s.set_params(model, &model.defaults());
         s
     }
@@ -97,6 +102,7 @@ impl FormState {
             let new = match (spec.kind, v) {
                 (ParamKind::Bool(_), ParamValue::Bool(b)) => FieldState::Flag(b),
                 (ParamKind::Choice(..), ParamValue::Num(i)) => FieldState::Choice(i as usize),
+                (ParamKind::Material { .. }, ParamValue::Text(id)) => FieldState::Material(id),
                 (_, ParamValue::Num(x)) => {
                     let unit = match self.fields.get(spec.key) {
                         Some(FieldState::Quantity { unit, .. }) => unit.clone(),
@@ -137,6 +143,7 @@ impl FormState {
             match f {
                 FieldState::Flag(b) => set.set(k, ParamValue::Bool(*b)),
                 FieldState::Choice(i) => set.set(k, ParamValue::Num(*i as f64)),
+                FieldState::Material(id) => set.set(k, self.material_value(id)),
                 // visibility conditions on a quantity only ask for zero, which is zero in every unit
                 FieldState::Quantity { text, .. } => {
                     if text.trim().replace(',', ".").parse::<f64>() == Ok(0.0) {
@@ -163,6 +170,7 @@ impl FormState {
                 match state {
                     FieldState::Flag(b) => set.set(spec.key, ParamValue::Bool(*b)),
                     FieldState::Choice(i) => set.set(spec.key, ParamValue::Num(*i as f64)),
+                    FieldState::Material(id) => set.set(spec.key, self.material_value(id)),
                     FieldState::Quantity { text, unit } => {
                         if is_lambda(unit) != pass {
                             continue;
@@ -215,14 +223,29 @@ impl FormState {
                     },
                     FieldState::Flag(b) => SavedField { flag: Some(*b), ..Default::default() },
                     FieldState::Choice(i) => SavedField { choice: Some(*i), ..Default::default() },
+                    FieldState::Material(id) => {
+                        SavedField { material: Some(id.clone()), ..Default::default() }
+                    }
                 };
                 (k.to_string(), s)
             })
             .collect()
     }
 
-    /// Restore saved fields; unknown keys, wrong kinds and invalid units are ignored.
+    /// Restore saved fields; unknown keys, wrong kinds and invalid units are ignored. A saved material that is no
+    /// longer in the library is ignored too, and a library material shows its current values.
     pub fn load_saved(&mut self, model: &dyn LineModel, saved: &BTreeMap<String, SavedField>) {
+        self.load_saved_fields(model, saved);
+        for spec in model.params() {
+            if let (ParamKind::Material { .. }, Some(id)) =
+                (spec.kind, saved.get(spec.key).and_then(|s| s.material.clone()))
+            {
+                self.pick_material(model, spec.key, &id);
+            }
+        }
+    }
+
+    fn load_saved_fields(&mut self, model: &dyn LineModel, saved: &BTreeMap<String, SavedField>) {
         for spec in model.params() {
             let Some(s) = saved.get(spec.key) else { continue };
             match (spec.kind, self.fields.get_mut(spec.key)) {
@@ -264,6 +287,8 @@ pub struct SavedField {
     pub flag: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub choice: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub material: Option<String>,
 }
 
 #[cfg(test)]

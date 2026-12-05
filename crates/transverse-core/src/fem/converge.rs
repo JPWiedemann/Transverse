@@ -158,27 +158,66 @@ pub fn converge<T>(
 /// domain until the mesh grows beyond any limit.
 const MARGIN_NOISE: f64 = 5e-4;
 
-/// Domain extension for open structures: doubled from `m0` until no impedance changes by more than
-/// `tol_pct / 400` (relative), but not less than [`MARGIN_NOISE`]; `zc_of(margin)` solves a coarse mesh.
+/// What the domain check looks at for one margin.
+pub struct DomainWatch {
+    /// Impedances, compared as in the level loop.
+    pub zc: SymMatrix,
+    /// Share (0..1) of the return current in air that ends on the grounded domain boundary.
+    pub boundary: f64,
+}
+
+/// Most halvings below twice the first margin.
+const MAX_SHRINK: usize = 3;
+
+/// Domain extension for open structures; `watch(margin)` solves a coarse mesh. Doubled from `m0` until no
+/// impedance changes by more than `tol_pct / 4` (relative, but not less than [`MARGIN_NOISE`]); the larger margin
+/// of that pair is returned.
+///
+/// If the first two margins already agree, the domain may be larger than needed (a shielded structure whose field
+/// dies out within a few layer heights), and the margin is halved while the smaller one passes two checks: the
+/// impedances settle at least like 1 / margin, so what is left at a margin is at most twice the change up to the
+/// next larger one, and that has to stay within the limit; and the boundary carries less of the return current
+/// than the limit. The impedances hardly notice a boundary that takes a few percent of the return current, but
+/// the ground split shows it. In open structures the field reaches the boundary, which keeps their margin.
 pub fn auto_margin_with(
     m0: f64,
     tol_pct: f64,
     ctl: &Ctl,
-    mut zc_of: impl FnMut(f64) -> TvResult<SymMatrix>,
+    mut watch: impl FnMut(f64) -> TvResult<DomainWatch>,
 ) -> TvResult<f64> {
+    let limit = (tol_pct / 100.0 / 4.0).max(MARGIN_NOISE);
     let mut m = m0;
-    let mut z_prev = zc_of(m)?;
-    for _ in 0..8 {
-        let m2 = 2.0 * m;
-        ctl.msg(&format!("Domain size check: margin {m2:.3} mm ..."));
-        let z = zc_of(m2)?;
-        if impedance_change(&z_prev, &z).0 < (tol_pct / 100.0 / 4.0).max(MARGIN_NOISE) {
-            return Ok(m2);
+    let mut lower = watch(m)?;
+    for step in 0..8 {
+        let upper = watch(2.0 * m)?;
+        if impedance_change(&lower.zc, &upper.zc).0 < limit {
+            return if step == 0 { shrink(2.0 * m, lower, upper, limit, watch) } else { Ok(2.0 * m) };
         }
-        m = m2;
-        z_prev = z;
+        m *= 2.0;
+        lower = upper;
     }
     ctl.msg("Domain size: not fully converged, using largest margin");
+    Ok(m)
+}
+
+/// Halve `m` while `lower` (the watch at half of it) passes the checks of [`auto_margin_with`].
+fn shrink(
+    mut m: f64,
+    mut lower: DomainWatch,
+    mut upper: DomainWatch,
+    limit: f64,
+    mut watch: impl FnMut(f64) -> TvResult<DomainWatch>,
+) -> TvResult<f64> {
+    for k in 0..MAX_SHRINK {
+        if impedance_change(&lower.zc, &upper.zc).0 >= limit / 2.0 || lower.boundary >= limit {
+            break;
+        }
+        m /= 2.0;
+        if k + 1 < MAX_SHRINK {
+            upper = lower;
+            lower = watch(m / 2.0)?;
+        }
+    }
     Ok(m)
 }
 
@@ -188,6 +227,10 @@ mod tests {
 
     fn one(v: f64) -> SymMatrix {
         SymMatrix::from_fn(1, |_, _| v)
+    }
+
+    fn watched(z0: f64, boundary: f64) -> DomainWatch {
+        DomainWatch { zc: one(z0), boundary }
     }
 
     fn run(c: f64) -> LevelRun<()> {
@@ -241,7 +284,7 @@ mod tests {
         let m = auto_margin_with(1.0, 0.001, &Ctl::new(), |m| {
             calls += 1;
             let noise = if calls % 2 == 0 { 2e-4 } else { -2e-4 };
-            Ok(one(50.0 * (1.0 - 0.02 / (m * m) + noise)))
+            Ok(watched(50.0 * (1.0 - 0.02 / (m * m) + noise), 0.0))
         })
         .unwrap();
         assert!(m <= 16.0 && calls <= 5, "margin {m} after {calls} solves");
@@ -269,13 +312,38 @@ mod tests {
 
     #[test]
     fn the_margin_is_doubled_until_z0_stops_changing() {
-        let z = |m: f64| Ok(one(50.0 * (1.0 + (-m).exp())));
+        let z = |m: f64| Ok(watched(50.0 * (1.0 + (-m).exp()), 0.0));
         let m = auto_margin_with(1.0, 0.5, &Ctl::new(), z).unwrap();
         // |dz| / z < 0.125 % first holds for the step from 8 to 16 (1.8 % from 4 to 8)
         assert_eq!(m, 16.0);
         // a Z0 that never converges returns the largest margin tried
-        let m = auto_margin_with(1.0, 0.5, &Ctl::new(), |m| Ok(one(50.0 + m))).unwrap();
+        let m = auto_margin_with(1.0, 0.5, &Ctl::new(), |m| Ok(watched(50.0 + m, 0.0))).unwrap();
         assert_eq!(m, 256.0);
+    }
+
+    #[test]
+    fn a_first_margin_that_is_already_enough_is_reduced() {
+        let mut tried = Vec::new();
+        let z = |m: f64| {
+            tried.push(m);
+            Ok(watched(50.0 * (1.0 + 1e-3 * (-2.0 * m).exp()), 0.0))
+        };
+        // every halving passes, so it stops after MAX_SHRINK of them
+        assert_eq!(auto_margin_with(1.0, 0.5, &Ctl::new(), z).unwrap(), 0.25);
+        assert_eq!(tried, [1.0, 2.0, 0.5, 0.25]);
+        let tail = |m: f64, a: f64, k: f64| 50.0 * (1.0 + a * (-k * m).exp());
+        // the change from 1 to 2 is within the limit, but not within half of it: 1 is not vouched for
+        let z = |m: f64| Ok(watched(tail(m, 0.01, 2.0), 0.0));
+        assert_eq!(auto_margin_with(1.0, 0.5, &Ctl::new(), z).unwrap(), 2.0);
+        // the first pair agrees, half the margin does not
+        let z = |m: f64| Ok(watched(tail(m, 0.01, 4.0), 0.0));
+        assert_eq!(auto_margin_with(1.0, 0.5, &Ctl::new(), z).unwrap(), 1.0);
+        // the impedances would allow 0.25, the boundary takes 0.18 % of the return current at 1 and 0.0003 % at 2
+        let z = |m: f64| Ok(watched(50.0, 0.1 * (-4.0 * m).exp()));
+        assert_eq!(auto_margin_with(1.0, 0.5, &Ctl::new(), z).unwrap(), 2.0);
+        // a margin that had to grow is not reduced: the step from 8 to 16 alone would allow 8
+        let z = |m: f64| Ok(watched(50.0 * (1.0 + 0.1 * (-m).exp()), 0.0));
+        assert_eq!(auto_margin_with(1.0, 0.5, &Ctl::new(), z).unwrap(), 16.0);
     }
 
     #[test]
