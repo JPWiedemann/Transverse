@@ -19,13 +19,15 @@ use transverse_core::{Ctl, TvError, TvResult};
 // Parameters
 // ---------------------------------------------------------------------------------------------
 
-/// A parameter value. Choices are stored as their index; booleans as booleans; materials as their id.
+/// A parameter value. Choices are stored as their index; booleans as booleans; materials as their id, or as a
+/// whole definition (the user's own materials).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(untagged)]
 pub enum ParamValue {
     Bool(bool),
     Num(f64),
     Text(String),
+    Material(Box<crate::materials::Material>),
 }
 
 /// All parameters of a line type by key. Lengths in mm, frequencies in Hz (internal units).
@@ -89,7 +91,8 @@ pub enum ParamKind {
     Bool(bool),
     /// Options and the default index.
     Choice(&'static [&'static str], usize),
-    /// A material picked from the library (value: its id, default [`crate::materials::CUSTOM`]). A picked
+    /// A material picked from the library or the user's own (value: its id or definition, default
+    /// [`crate::materials::CUSTOM`]). A picked
     /// material sets the number `fields` (in the order of [`crate::materials::Properties::values`]), which
     /// frontends then show locked.
     Material {
@@ -139,7 +142,7 @@ pub fn is_visible(when: Visibility, set: &ParamSet) -> bool {
         Some(ParamValue::Bool(b)) => (usize::from(b) == c.value) != c.not,
         Some(ParamValue::Num(v)) => (v == c.value as f64) != c.not,
         // conditions are on switches, choices and quantities only
-        Some(ParamValue::Text(_)) | None => true,
+        Some(ParamValue::Text(_) | ParamValue::Material(_)) | None => true,
     };
     when.is_empty() || when.iter().any(|all| all.iter().all(holds))
 }

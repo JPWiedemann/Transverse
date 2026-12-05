@@ -12,15 +12,17 @@
     locked: boolean;
     /** the frequency a dielectric's value is shown at ("@ 1 GHz"), in place of the unit */
     at?: string;
-    library: Material[];
+    /** own and built-in materials */
+    materials: Material[];
     searchMaterials: (cls: MaterialClass, query: string) => { custom: boolean; ids: string[] };
+    onMaterialAction: (action: 'save' | 'manage') => void;
     onText: (text: string) => void;
     onUnit: (unit: string) => void;
     onFlag: (value: boolean) => void;
     onChoice: (index: number) => void;
     onMaterial: (id: string) => void;
   }
-  let { spec, state, invalid, locked, at, library, searchMaterials, onText, onUnit, onFlag, onChoice, onMaterial }: Props = $props();
+  let { spec, state, invalid, locked, at, materials, searchMaterials, onMaterialAction, onText, onUnit, onFlag, onChoice, onMaterial }: Props = $props();
 
   const id = $derived(`p-${spec.key}`);
   const units = $derived(unitOptions(spec));
@@ -36,7 +38,7 @@
   <label for={id}>{spec.label}</label>
   {#if state.kind === 'material'}
     {#if 'Material' in spec.kind}
-      <MaterialPicker {id} cls={spec.kind.Material.class} value={state.id} {library} search={searchMaterials} onPick={onMaterial} />
+      <MaterialPicker {id} cls={spec.kind.Material.class} value={state.id} {materials} search={searchMaterials} onPick={onMaterial} onAction={onMaterialAction} />
     {/if}
   {:else if state.kind === 'choice'}
     <select {id} class="wide" value={state.index} onchange={(e) => onChoice(Number(e.currentTarget.value))}>

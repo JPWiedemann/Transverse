@@ -89,29 +89,44 @@ pub fn materials() -> Result<String, JsError> {
     json(transverse_lines::materials::library())
 }
 
-/// The values of a library material at the frequency `f_hz` (stated values for `undefined`), in the order of the
-/// fields a material field controls (`[er, tan d]` or `[sigma]`); `undefined` for an unknown id.
-#[wasm_bindgen]
-pub fn material_values(id: &str, f_hz: Option<f64>) -> Option<Vec<f64>> {
-    transverse_lines::materials::find(id).map(|m| m.values_at(f_hz))
+/// A material of the frontend (library or own), as JSON.
+fn material_of(material_json: &str) -> Result<transverse_lines::materials::Material, JsError> {
+    serde_json::from_str(material_json).map_err(|e| JsError::new(&format!("invalid material: {e}")))
 }
 
-/// The materials of a class (`"dielectric"`, `"conductor"`) that match a query, best first, and whether "Custom"
-/// matches too: `{custom: bool, ids: [string]}` (the fuzzy search of the desktop app).
+/// The values of a material (JSON, as [`materials`] lists them or an own one) at the frequency `f_hz` (stated
+/// values for `undefined`), in the order of the fields a material field controls (`[er, tan d]` or `[sigma]`).
 #[wasm_bindgen]
-pub fn material_search(class: &str, query: &str) -> Result<String, JsError> {
-    use transverse_lines::materials::{MaterialClass, custom_matches, search};
+pub fn material_values(material_json: &str, f_hz: Option<f64>) -> Result<Vec<f64>, JsError> {
+    Ok(material_of(material_json)?.values_at(f_hz))
+}
+
+/// Why a material (JSON) cannot be used, `undefined` if it can: the checks the solver makes of an own material.
+#[wasm_bindgen]
+pub fn material_check(material_json: &str) -> Result<Option<String>, JsError> {
+    Ok(material_of(material_json)?.check().err())
+}
+
+/// The materials of a class (`"dielectric"`, `"conductor"`) among the own ones (`own_json`, a list) and the
+/// library that match a query, best first, and whether "Custom" matches too: `{custom: bool, ids: [string]}` (the
+/// fuzzy search of the desktop app): by name for an empty query, else best first and by name among equal matches.
+#[wasm_bindgen]
+pub fn material_search(class: &str, query: &str, own_json: &str) -> Result<String, JsError> {
+    use transverse_lines::materials::{Material, MaterialClass, custom_matches, search_sorted};
     let class = match class {
         "dielectric" => MaterialClass::Dielectric,
         "conductor" => MaterialClass::Conductor,
         _ => return Err(JsError::new(&format!("unknown material class '{class}'"))),
     };
+    let own: Vec<Material> =
+        serde_json::from_str(own_json).map_err(|e| JsError::new(&format!("invalid materials: {e}")))?;
     #[derive(Serialize)]
-    struct Found {
+    struct Found<'a> {
         custom: bool,
-        ids: Vec<&'static str>,
+        ids: Vec<&'a str>,
     }
-    json(&Found { custom: custom_matches(query), ids: search(class, query).iter().map(|m| m.id).collect() })
+    let ids = search_sorted(&own, class, query).into_iter().map(|m| m.id.as_str()).collect();
+    json(&Found { custom: custom_matches(query), ids })
 }
 
 /// Default values of all parameters.

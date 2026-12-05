@@ -3,18 +3,13 @@
 //! (the values the analysis uses), and follows when that frequency changes.
 
 use transverse_core::units::{format_g, format_sig, parse_number};
-use transverse_lines::materials::{self, CUSTOM, MaterialClass};
-use transverse_lines::model::{LineModel, ParamKind, ParamSpec};
+use transverse_lines::materials::{self, CUSTOM, Material, MaterialClass, Properties};
+use transverse_lines::model::{LineModel, ParamKind, ParamSpec, ParamValue};
 
 use crate::form::{FieldState, FormState, factor};
 
 /// Significant digits of the er and tan d a picked dielectric shows (the analysis uses the exact values).
 pub const DIELECTRIC_DIGITS: usize = 3;
-
-/// The name a material field shows for an id.
-pub fn material_label(id: &str) -> &'static str {
-    materials::find(id).map_or("Custom", |m| m.name)
-}
 
 /// The frequency field of a line type.
 fn frequency_spec(model: &dyn LineModel) -> Option<&'static ParamSpec> {
@@ -22,6 +17,68 @@ fn frequency_spec(model: &dyn LineModel) -> Option<&'static ParamSpec> {
 }
 
 impl FormState {
+    /// A material by id: from the library or the user's own.
+    pub fn lookup(&self, id: &str) -> Option<&Material> {
+        materials::find(id).or_else(|| self.own_materials.iter().find(|m| m.id == id))
+    }
+
+    /// The name a material field shows for an id ("Custom" for none).
+    pub fn material_label(&self, id: &str) -> String {
+        self.lookup(id).map_or("Custom".into(), |m| m.name.clone())
+    }
+
+    /// The parameter value of a material field: the id, or for an own material its whole definition (the
+    /// solver does not know the user's materials).
+    pub fn material_value(&self, id: &str) -> ParamValue {
+        match self.own_materials.iter().find(|m| m.id == id) {
+            Some(m) => ParamValue::Material(Box::new(m.clone())),
+            None => ParamValue::Text(id.to_string()),
+        }
+    }
+
+    /// Replace the user's own materials. A field whose material is gone falls back to "Custom" and keeps the
+    /// values it shows; the others show the new values.
+    pub fn set_own_materials(&mut self, model: &dyn LineModel, own: Vec<Material>) {
+        self.own_materials = own;
+        let gone: Vec<&'static str> = model
+            .params()
+            .iter()
+            .filter(|s| matches!(self.fields.get(s.key), Some(FieldState::Material(id)) if self.lookup(id).is_none()))
+            .map(|s| s.key)
+            .collect();
+        for key in gone {
+            self.fields.insert(key, FieldState::Material(CUSTOM.into()));
+        }
+        self.refresh_materials(model);
+    }
+
+    /// The labels of the material fields that show the material `id` (shown or not).
+    pub fn fields_using(&self, model: &dyn LineModel, id: &str) -> Vec<&'static ParamSpec> {
+        model
+            .params()
+            .iter()
+            .filter(|s| matches!(self.fields.get(s.key), Some(FieldState::Material(m)) if m == id))
+            .collect()
+    }
+
+    /// The values typed in the fields a material field controls, as the properties of a new material (for "Save
+    /// as material"); `None` if one of them is no number.
+    pub fn typed_properties(&self, model: &dyn LineModel, key: &str) -> Option<Properties> {
+        let spec = model.params().iter().find(|s| s.key == key)?;
+        let ParamKind::Material { class, fields } = spec.kind else { return None };
+        let value = |field: &str| {
+            let target = model.params().iter().find(|s| s.key == field)?;
+            let Some(FieldState::Quantity { text, unit }) = self.fields.get(target.key) else { return None };
+            Some(parse_number(text)? * factor(target, unit, None)?)
+        };
+        match class {
+            MaterialClass::Dielectric => {
+                Some(Properties::Dielectric { er: value(fields[0])?, tand: value(fields[1])? })
+            }
+            MaterialClass::Conductor => Some(Properties::Conductor { sigma: value(fields[0])? }),
+        }
+    }
+
     /// The frequency typed in the form [Hz], if its text is a number.
     pub fn frequency(&self, model: &dyn LineModel) -> Option<f64> {
         let spec = frequency_spec(model)?;
@@ -42,7 +99,7 @@ impl FormState {
     pub fn pick_material(&mut self, model: &dyn LineModel, key: &str, id: &str) {
         let Some(spec) = model.params().iter().find(|s| s.key == key) else { return };
         let ParamKind::Material { class, .. } = spec.kind else { return };
-        match materials::find(id) {
+        match self.lookup(id) {
             Some(m) if m.class() == class => {}
             None if id == CUSTOM => {}
             _ => return,
@@ -51,20 +108,20 @@ impl FormState {
         self.refresh_materials(model);
     }
 
-    /// Write the values of every picked library material at the typed frequency into the fields it controls
+    /// Write the values of every picked material at the typed frequency into the fields it controls
     /// (the stated values while the frequency is no number). Called after every change of the form.
     pub fn refresh_materials(&mut self, model: &dyn LineModel) {
         let f = self.frequency(model);
         for spec in model.params() {
             let ParamKind::Material { class, fields } = spec.kind else { continue };
             let Some(FieldState::Material(id)) = self.fields.get(spec.key) else { continue };
-            let Some(m) = materials::find(id) else { continue };
+            let Some(values) = self.lookup(id).map(|m| m.values_at(f)) else { continue };
             // a dielectric's values come from a model at the frequency: three significant digits
             let show = |v: f64| match class {
                 MaterialClass::Dielectric => format_sig(v, DIELECTRIC_DIGITS),
                 MaterialClass::Conductor => format_g(v),
             };
-            for (field, v) in fields.iter().zip(m.values_at(f)) {
+            for (field, v) in fields.iter().zip(values) {
                 let Some(target) = model.params().iter().find(|s| s.key == *field) else { continue };
                 if let Some(FieldState::Quantity { text, unit }) = self.fields.get_mut(target.key) {
                     let shown = show(v / factor(target, unit, None).unwrap_or(1.0));
@@ -86,11 +143,11 @@ impl FormState {
         self.locking_class(model, key) == Some(MaterialClass::Dielectric)
     }
 
-    /// The class of the picked library material that sets a field, if one does.
+    /// The class of the picked material that sets a field, if one does.
     fn locking_class(&self, model: &dyn LineModel, key: &str) -> Option<MaterialClass> {
         let spec = controlling_field(model, key)?;
         let Some(FieldState::Material(id)) = self.fields.get(spec.key) else { return None };
-        materials::find(id).map(|m| m.class())
+        self.lookup(id).map(|m| m.class())
     }
 }
 
@@ -135,7 +192,7 @@ mod tests {
         let p = PlanarParams::from_set(&f.to_params(&m).unwrap()).unwrap();
         // the analysis takes the exact values of the material, not the three digits shown
         assert_eq!(p.er2, ro[0]);
-        assert_eq!((p.sigma, p.materials.lower.as_str()), (4.1e7, "ro4003c"));
+        assert_eq!((p.sigma, p.materials.lower.id()), (4.1e7, "ro4003c"));
         assert!(!f.at_frequency(&m, "sigma") && f.locked(&m, "sigma"));
         assert_eq!(f.frequency_text(&m).as_deref(), Some("1 GHz"));
         // a new frequency moves the shown values; while it is no number, no frequency is named
@@ -188,8 +245,46 @@ mod tests {
     }
 
     #[test]
-    fn the_label_is_the_name_or_custom() {
-        assert_eq!(material_label(CUSTOM), "Custom");
-        assert_eq!(material_label("ro4350b"), "Rogers RO4350B");
+    fn own_materials_are_picked_sent_inline_and_fall_back_to_custom_when_gone() {
+        use transverse_lines::model::ParamValue;
+        let m = PlanarLine;
+        let mut f = FormState::new(&m);
+        assert_eq!(f.material_label(CUSTOM), "Custom");
+        assert_eq!(f.material_label("ro4350b"), "Rogers RO4350B");
+        let own = Material {
+            id: "user:1".into(),
+            name: "House prepreg".into(),
+            properties: Properties::Dielectric { er: 3.4, tand: 0.004 },
+            freq_hz: None,
+            source: String::new(),
+        };
+        f.set_own_materials(&m, vec![own.clone()]);
+        f.pick_material(&m, "mat1", "user:1");
+        assert_eq!((text(&f, "er1"), text(&f, "tand1")), ("3.40".into(), "0.00400".into()));
+        assert_eq!(f.material_label("user:1"), "House prepreg");
+        assert_eq!(f.fields_using(&m, "user:1").iter().map(|s| s.key).collect::<Vec<_>>(), ["mat1"]);
+        let set = f.to_params(&m).unwrap();
+        assert_eq!(set.get("mat1"), Some(ParamValue::Material(Box::new(own.clone()))));
+        let p = PlanarParams::from_set(&set).unwrap();
+        assert_eq!((p.er1, p.materials.upper.name()), (3.4, Some("House prepreg")));
+        // an edit of the material shows at once
+        let mut changed = own.clone();
+        changed.properties = Properties::Dielectric { er: 3.3, tand: 0.004 };
+        f.set_own_materials(&m, vec![changed]);
+        assert_eq!(text(&f, "er1"), "3.30");
+        // deleted: custom, with the values it showed
+        f.set_own_materials(&m, Vec::new());
+        assert_eq!(f.fields["mat1"], FieldState::Material(CUSTOM.into()));
+        assert_eq!(text(&f, "er1"), "3.30");
+        assert!(!f.locked(&m, "er1"));
+    }
+
+    #[test]
+    fn typed_values_become_the_properties_of_a_new_material() {
+        let m = PlanarLine;
+        let f = FormState::new(&m);
+        assert_eq!(f.typed_properties(&m, "mat2"), Some(Properties::Dielectric { er: 3.66, tand: 0.02 }));
+        assert_eq!(f.typed_properties(&m, "mat_cond"), Some(Properties::Conductor { sigma: 5.8e7 }));
+        assert_eq!(f.typed_properties(&m, "w"), None);
     }
 }

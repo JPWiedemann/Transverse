@@ -132,12 +132,14 @@ export function applyPreset(form: FormState, preset: Preset): FormState {
 
 /** Parameters in internal units. Sizes given in λ refer to the wavelength computed from the
  * other fields. Throws a FormError for the first invalid field. A hidden field cannot hold anything up:
- * if its text is no number, it keeps its default (and its text). */
+ * if its text is no number, it keeps its default (and its text). A material field of an own material (in `own`)
+ * carries the whole material. */
 export function toParams(
   specs: ParamSpec[],
   defaults: ParamSet,
   form: FormState,
   wavelength: Wavelength,
+  own: Material[] = [],
 ): ParamSet {
   const set: ParamSet = { ...defaults };
   const controls = controlSet(defaults, form);
@@ -148,7 +150,7 @@ export function toParams(
       if (!state) continue;
       if (state.kind === 'flag') set[spec.key] = state.value;
       else if (state.kind === 'choice') set[spec.key] = state.index;
-      else if (state.kind === 'material') set[spec.key] = state.id;
+      else if (state.kind === 'material') set[spec.key] = own.find((m) => m.id === state.id) ?? state.id;
       else {
         if ((state.unit === LAMBDA) !== pass) continue;
         const v = parseNumber(state.text);
@@ -210,8 +212,8 @@ export function toSaved(form: FormState): SavedForm {
   return out;
 }
 
-/** Restore saved fields; unknown keys, wrong kinds and invalid units are ignored. A saved material that is not
- * in `library` (or of the wrong class) is ignored too, and a library material shows its current values. */
+/** Restore saved fields; unknown keys, wrong kinds and invalid units are ignored. A saved material that is
+ * unknown (or of the wrong class) is ignored too, and a picked material shows its current values. */
 export function loadSaved(specs: ParamSpec[], mats: Materials, form: FormState, saved: unknown): FormState {
   let out = loadSavedFields(specs, form, saved);
   const s = (typeof saved === 'object' && saved !== null ? saved : {}) as SavedForm;
@@ -250,11 +252,66 @@ function loadSavedFields(specs: ParamSpec[], form: FormState, saved: unknown): F
 // ------------------------------------------------------------------------------------------------
 // Materials (port of transverse-gui/form_materials.rs)
 
-/** The library and its values at a frequency (the wasm module; tests pass their own). */
+/** The library, the user's own materials and their values at a frequency (the wasm module; tests pass their
+ * own). */
 export interface Materials {
   library: Material[];
+  own: Material[];
   /** values of a material at a frequency [Hz] (stated values without one), in the order of the fields */
-  valuesAt: (id: string, fHz: number | undefined) => number[] | undefined;
+  valuesAt: (m: Material, fHz: number | undefined) => number[];
+}
+
+/** A material by id: from the library or the user's own. */
+export const findMaterial = (mats: Materials, id: string): Material | undefined =>
+  mats.library.find((m) => m.id === id) ?? mats.own.find((m) => m.id === id);
+
+/** The name a material field shows for an id ("Custom" for none). */
+export const materialLabel = (mats: Materials, id: string): string => findMaterial(mats, id)?.name ?? 'Custom';
+
+/** The prefix of the ids of the user's own materials. */
+export const OWN_PREFIX = 'user:';
+export const isOwn = (m: Material) => m.id.startsWith(OWN_PREFIX);
+
+/** The form after the own materials changed (`mats` holds the new list): a field whose material is gone falls
+ * back to CUSTOM and keeps the values it shows; the others show the new values. */
+export function ownMaterialsChanged(specs: ParamSpec[], mats: Materials, form: FormState): FormState {
+  let out = form;
+  for (const spec of specs) {
+    const st = form[spec.key];
+    if (st?.kind === 'material' && st.id !== CUSTOM && !findMaterial(mats, st.id))
+      out = { ...out, [spec.key]: { kind: 'material', id: CUSTOM } };
+  }
+  return refreshMaterials(specs, mats, out);
+}
+
+/** The material fields that show the material `id`, named with their group ("Material (lower half)": several
+ * groups have a field "Material"). */
+export const fieldsUsing = (specs: ParamSpec[], form: FormState, id: string): string[] =>
+  specs
+    .filter((s) => { const st = form[s.key]; return st?.kind === 'material' && st.id === id; })
+    .map((s) => `${s.label} (${s.group.toLowerCase()})`);
+
+/** The values typed in the fields a material field controls, as the properties of a new material ("Save as
+ * material"); undefined if one of them is no number. */
+export function typedProperties(specs: ParamSpec[], form: FormState, key: string): Material['properties'] | undefined {
+  const spec = specs.find((s) => s.key === key);
+  if (!spec || !('Material' in spec.kind)) return undefined;
+  const value = (field: string | undefined) => {
+    const target = specs.find((s) => s.key === field);
+    const st = field === undefined ? undefined : form[field];
+    if (!target || st?.kind !== 'quantity') return undefined;
+    const v = parseNumber(st.text);
+    const f = factor(target, st.unit, undefined);
+    return v !== undefined && f !== undefined ? v * f : undefined;
+  };
+  const [a, b] = spec.kind.Material.fields;
+  if (spec.kind.Material.class === 'conductor') {
+    const sigma = value(a);
+    return sigma === undefined ? undefined : { Conductor: { sigma } };
+  }
+  const er = value(a);
+  const tand = value(b);
+  return er === undefined || tand === undefined ? undefined : { Dielectric: { er, tand } };
 }
 
 export const materialClass = (m: Material) => ('Dielectric' in m.properties ? 'dielectric' : 'conductor');
@@ -283,18 +340,18 @@ export function frequencyText(specs: ParamSpec[], form: FormState): string | und
   return v === undefined ? undefined : `${formatG(v)} ${st.unit}`;
 }
 
-/** Pick a material in a material field: a library material writes its values at the typed frequency into the
+/** Pick a material in a material field: a material (library or own) writes its values at the typed frequency into the
  * fields it controls (in their display units); CUSTOM leaves them as they are. An unknown id or one of another
  * class is ignored. */
 export function pickMaterial(specs: ParamSpec[], mats: Materials, form: FormState, key: string, id: string): FormState {
   const spec = specs.find((s) => s.key === key);
   if (!spec || !('Material' in spec.kind)) return form;
-  const m = mats.library.find((x) => x.id === id);
+  const m = findMaterial(mats, id);
   if (m ? materialClass(m) !== spec.kind.Material.class : id !== CUSTOM) return form;
   return refreshMaterials(specs, mats, { ...form, [key]: { kind: 'material', id } });
 }
 
-/** The form with the values of every picked library material at the typed frequency in the fields it controls
+/** The form with the values of every picked material at the typed frequency in the fields it controls
  * (the stated values while the frequency is no number). Applied after every change of the form. */
 export function refreshMaterials(specs: ParamSpec[], mats: Materials, form: FormState): FormState {
   const f = frequencyOf(specs, form);
@@ -302,8 +359,9 @@ export function refreshMaterials(specs: ParamSpec[], mats: Materials, form: Form
   for (const spec of specs) {
     const st = form[spec.key];
     if (!('Material' in spec.kind) || st?.kind !== 'material') continue;
-    const values = mats.library.some((m) => m.id === st.id) ? mats.valuesAt(st.id, f) : undefined;
-    if (!values) continue;
+    const m = findMaterial(mats, st.id);
+    if (!m) continue;
+    const values = mats.valuesAt(m, f);
     // a dielectric's values come from a model at the frequency: three significant digits
     const dielectric = spec.kind.Material.class === 'dielectric';
     const show = (v: number) => (dielectric ? formatSig(v, DIELECTRIC_DIGITS) : formatG(v));
@@ -318,12 +376,12 @@ export function refreshMaterials(specs: ParamSpec[], mats: Materials, form: Form
   return out;
 }
 
-/** The picked library material that sets a field, if one does. */
+/** The picked material that sets a field, if one does. */
 function lockingMaterial(specs: ParamSpec[], mats: Materials, form: FormState, key: string): Material | undefined {
   for (const s of specs) {
     if (!('Material' in s.kind) || !s.kind.Material.fields.includes(key)) continue;
     const st = form[s.key];
-    if (st?.kind === 'material') return mats.library.find((m) => m.id === st.id);
+    if (st?.kind === 'material') return findMaterial(mats, st.id);
   }
   return undefined;
 }

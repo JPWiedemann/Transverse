@@ -1,8 +1,10 @@
 <script lang="ts">
   // The material dropdown of the form: a combobox whose text filters the materials of the field's class (the
-  // fuzzy search of the wasm module, as in the desktop app). Closed it shows the picked material; typing,
-  // the arrow keys, Enter and Escape work as in a search box with a list.
-  import { CUSTOM } from '../lib/form';
+  // fuzzy search of the wasm module, as in the desktop app; own and built-in materials together by name, the
+  // built-in ones tagged). Closed it shows the
+  // picked material; typing, the arrow keys, Enter and Escape work as in a search box with a list. Below the
+  // materials: "Save as material…" (on Custom) and "Manage materials…", which open the material dialog.
+  import { CUSTOM, isOwn } from '../lib/form';
   import type { Material, MaterialClass } from '../lib/types';
   import { formatG } from '../lib/units';
 
@@ -14,11 +16,17 @@
     cls: MaterialClass;
     /** the picked material id */
     value: string;
-    library: Material[];
+    /** own and built-in materials */
+    materials: Material[];
     search: (cls: MaterialClass, query: string) => { custom: boolean; ids: string[] };
     onPick: (id: string) => void;
+    onAction: (action: 'save' | 'manage') => void;
   }
-  let { id, cls, value, library, search, onPick }: Props = $props();
+  let { id, cls, value, materials, search, onPick, onAction }: Props = $props();
+
+  /** The entries below the materials. */
+  const SAVE = '\u0000save';
+  const MANAGE = '\u0000manage';
 
   let open = $state(false);
   let query = $state('');
@@ -52,19 +60,32 @@
     };
   });
 
-  const byId = (x: string) => library.find((m) => m.id === x);
+  const byId = (x: string) => materials.find((m) => m.id === x);
   const label = (x: string) => byId(x)?.name ?? 'Custom';
+  /** the text of an entry of the list */
+  function entry(x: string): string {
+    if (x === SAVE) return 'Save as material…';
+    if (x === MANAGE) return 'Manage materials…';
+    return label(x);
+  }
+  /** whether an entry is a built-in material (tagged; own materials are not) */
+  const builtIn = (x: string) => {
+    const m = byId(x);
+    return m !== undefined && !isOwn(m);
+  };
   const listId = $derived(`${id}-list`);
 
   /** "Custom" (if it matches) and the matching materials, best first. */
   const options = $derived.by(() => {
     if (!open) return [];
     const found = search(cls, query);
-    return [...(found.custom ? [CUSTOM] : []), ...found.ids];
+    return [...(found.custom ? [CUSTOM] : []), ...found.ids, ...(value === CUSTOM ? [SAVE] : []), MANAGE];
   });
 
-  /** Values, frequency and source of a library material, for its tooltip. */
+  /** Values, frequency and source of a material, for its tooltip. */
   function tip(x: string): string {
+    if (x === SAVE) return 'A new own material with the values typed in the form';
+    if (x === MANAGE) return 'Make, edit, import and export own materials';
     const m = byId(x);
     if (!m) return 'The values as typed';
     const p = m.properties;
@@ -73,7 +94,8 @@
         ? `er ${formatG(p.Dielectric.er)}, tan d ${formatG(p.Dielectric.tand)}`
         : `${formatG(p.Conductor.sigma / 1e6)} MS/m`;
     const at = m.freq_hz ? ` at ${formatG(m.freq_hz / 1e9)} GHz` : '';
-    return `${values}${at}\n${m.source}`;
+    const own = isOwn(m) ? '\nOwn material' : '';
+    return m.source ? `${values}${at}${own}\n${m.source}` : `${values}${at}${own}`;
   }
 
   function show() {
@@ -89,8 +111,12 @@
   }
 
   function pick(x: string | undefined) {
-    if (x !== undefined && x !== value) onPick(x);
     close();
+    // the dialog hands the focus back when it closes: it must not reopen this list
+    if (x === SAVE || x === MANAGE) input?.blur();
+    if (x === SAVE) onAction('save');
+    else if (x === MANAGE) onAction('manage');
+    else if (x !== undefined && x !== value) onPick(x);
   }
 
   function onKey(e: KeyboardEvent) {
@@ -146,6 +172,8 @@
           role="option"
           aria-selected={x === value}
           class:active={i === active}
+          class:action={x === SAVE || x === MANAGE}
+          class:first-action={x === (value === CUSTOM ? SAVE : MANAGE)}
           title={tip(x)}
           onmousedown={(e) => e.preventDefault()}
           onmouseenter={() => (active = i)}
@@ -154,11 +182,12 @@
             input?.blur();
           }}
         >
-          {label(x)}
+          {entry(x)}{#if builtIn(x)}<span class="tag">built-in</span>{/if}
         </li>
-      {:else}
-        <li class="none">No match</li>
       {/each}
+      {#if !options.some((x) => x !== SAVE && x !== MANAGE)}
+        <li class="none">No match</li>
+      {/if}
     </ul>
   {/if}
 </div>
@@ -188,6 +217,8 @@
     z-index: 10;
     box-sizing: border-box;
     overflow-y: auto;
+    /* scrolling to the end of the list must not scroll the side panel (which moves the list) */
+    overscroll-behavior: contain;
     margin: 0;
     padding: 4px;
     list-style: none;
@@ -209,6 +240,21 @@
   }
   li[aria-selected='true'] {
     font-weight: 600;
+  }
+  .tag {
+    margin-left: 8px;
+    font-size: 0.82em;
+    font-weight: normal;
+    color: var(--muted);
+  }
+  li.action {
+    color: var(--muted);
+  }
+  li.first-action {
+    border-top: 1px solid var(--border);
+    margin-top: 4px;
+    padding-top: 6px;
+    border-radius: 0 0 4px 4px;
   }
   li.none {
     color: var(--muted);

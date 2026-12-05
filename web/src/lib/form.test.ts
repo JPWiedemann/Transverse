@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CUSTOM, FormError, atFrequency, changeUnit, controlSet, applyPreset, frequencyText, isLocked, isVisible, loadSaved, newForm, pickMaterial, refreshMaterials, toParams, toSaved, type Materials } from './form';
+import { CUSTOM, FormError, atFrequency, fieldsUsing, materialLabel, ownMaterialsChanged, typedProperties, changeUnit, controlSet, applyPreset, frequencyText, isLocked, isVisible, loadSaved, newForm, pickMaterial, refreshMaterials, toParams, toSaved, type Materials } from './form';
 import type { Material, ParamSet, ParamSpec } from './types';
 
 const specs: ParamSpec[] = [
@@ -10,7 +10,7 @@ const specs: ParamSpec[] = [
   { key: 'plane', label: 'Plane', group: 'G', kind: { Bool: true }, visible_when: [] },
   { key: 'mode', label: 'Mode', group: 'G', kind: { Choice: [['auto', 'manual'], 0] }, visible_when: [] },
 ];
-const noMats: Materials = { library: [], valuesAt: () => undefined };
+const noMats: Materials = { library: [], own: [], valuesAt: () => [] };
 const defaults: ParamSet = { w: 0.3605, dmin: 0.002, f: 1e9, sigma: 5.8e7, plane: true, mode: 0 };
 // a made-up wavelength that depends on f, like the real one
 const wl = (s: ParamSet) => (typeof s.f === 'number' ? 3e11 / s.f : undefined);
@@ -122,9 +122,13 @@ describe('form', () => {
         { id: 'gold', name: 'Gold', properties: { Conductor: { sigma: 4.1e7 } }, freq_hz: null, source: 's' },
         { id: 'ro', name: 'RO', properties: { Dielectric: { er: 3.1, tand: 0.002 } }, freq_hz: 1e10, source: 's' },
       ],
-      valuesAt: (id, f) => (id === 'gold' ? [4.1e7] : id === 'ro' ? [f === undefined ? 3.1 : 3 + 1e9 / f, 0.002] : undefined),
+      own: [],
+      // own materials: their stated values
+      valuesAt: (m, f) =>
+        m.id === 'gold' ? [4.1e7] : m.id === 'ro' ? [f === undefined ? 3.1 : 3 + 1e9 / f, 0.002] : 'Dielectric' in m.properties ? [m.properties.Dielectric.er, m.properties.Dielectric.tand] : [m.properties.Conductor.sigma],
     };
     const none = () => undefined;
+    const q = (text: string) => ({ kind: 'quantity', text, unit: '' });
     const setF = (f: ReturnType<typeof newForm>, text: string) => ({ ...f, f: { kind: 'quantity' as const, text, unit: 'GHz' } });
 
     it('fills and locks the fields with the values at the typed frequency, and custom keeps them', () => {
@@ -165,6 +169,33 @@ describe('form', () => {
       expect(loadSaved(mspecs, mats, newForm(mspecs, mdefaults, none), saved)).toEqual(f);
       const stale = loadSaved(mspecs, mats, newForm(mspecs, mdefaults, none), { mat: { material: 'gone' }, metal: { material: 'ro' } });
       expect(stale).toEqual(newForm(mspecs, mdefaults, none));
+    });
+
+    it('picks own materials, sends them inline and falls back to custom when they are gone', () => {
+      const own: Material = { id: 'user:1', name: 'House prepreg', properties: { Dielectric: { er: 3.4, tand: 0.004 } }, freq_hz: null, source: '' };
+      const withOwn: Materials = { ...mats, own: [own] };
+      let f = pickMaterial(mspecs, withOwn, newForm(mspecs, mdefaults, none), 'mat', 'user:1');
+      expect([f.er, f.tand]).toEqual([q('3.40'), q('0.00400')]);
+      expect(materialLabel(withOwn, 'user:1')).toBe('House prepreg');
+      expect(fieldsUsing(mspecs, f, 'user:1')).toEqual(['Material (g)']);
+      expect(toParams(mspecs, mdefaults, f, none, [own]).mat).toEqual(own);
+      expect(toParams(mspecs, mdefaults, f, none).mat).toBe('user:1');
+      // an edit shows at once; deleted: custom with the values shown
+      const changed = { ...own, properties: { Dielectric: { er: 3.3, tand: 0.004 } } };
+      f = ownMaterialsChanged(mspecs, { ...mats, own: [changed] }, f);
+      expect(f.er).toEqual(q('3.30'));
+      f = ownMaterialsChanged(mspecs, mats, f);
+      expect(f.mat).toEqual({ kind: 'material', id: CUSTOM });
+      expect(f.er).toEqual(q('3.30'));
+      expect(isLocked(mspecs, mats, f, 'er')).toBe(false);
+    });
+
+    it('takes the typed values as the properties of a new material', () => {
+      const f = newForm(mspecs, mdefaults, none);
+      expect(typedProperties(mspecs, f, 'mat')).toEqual({ Dielectric: { er: 3.5, tand: 0.02 } });
+      expect(typedProperties(mspecs, f, 'metal')).toEqual({ Conductor: { sigma: 5.8e7 } });
+      expect(typedProperties(mspecs, { ...f, er: { kind: 'quantity', text: 'x', unit: '' } }, 'mat')).toBeUndefined();
+      expect(typedProperties(mspecs, f, 'er')).toBeUndefined();
     });
   });
 });

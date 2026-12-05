@@ -438,8 +438,11 @@ test('a library material fills and locks its fields, and custom keeps the values
   // typing filters the list (fuzzy), Enter picks the best match
   await mat2.click();
   await expect(page.getByRole('listbox', { name: 'Materials' })).toBeVisible();
+  // Custom, then the materials by name; built-in ones are tagged
+  await expect(listed.first()).toHaveText('Custom');
+  expect((await listed.allTextContents()).slice(1, 3)).toEqual(['AGC TLY-5built-in', 'Airbuilt-in']);
   await mat2.fill('4003');
-  await expect(listed).toHaveText(['Rogers RO4003C']);
+  await expect(listed).toHaveText(['Rogers RO4003Cbuilt-in', 'Save as material…', 'Manage materials…']);
   await mat2.press('Enter');
   await expect(page.getByRole('listbox', { name: 'Materials' })).toHaveCount(0);
   await expect(mat2).toHaveValue('Rogers RO4003C');
@@ -487,5 +490,92 @@ test('a library material fills and locks its fields, and custom keeps the values
   await mat2.press('Enter');
   await page.getByLabel('Frequency', { exact: true }).fill('2.45');
   await page.screenshot({ path: test.info().outputPath('material-picker.png') });
+  expect(errors).toEqual([]);
+});
+
+test('own materials are made, picked, kept, exported and deleted in the material dialog', async ({ page }) => {
+  const errors = watchErrors(page);
+  const mat2 = page.locator('#p-mat2');
+  const er2 = page.locator('#p-er2');
+  const dialog = page.getByRole('dialog', { name: 'Materials' });
+  // "Save as material…" takes the typed values
+  await er2.fill('3.4');
+  await mat2.click();
+  // the entries below the materials: ArrowUp wraps to the last ones
+  await mat2.press('ArrowUp');
+  await mat2.press('ArrowUp');
+  await expect(page.locator('li.active')).toHaveText('Save as material…');
+  await mat2.press('Enter');
+  await expect(dialog).toBeVisible();
+  await expect(dialog.getByLabel('er', { exact: true })).toHaveValue('3.4');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('the material needs a name')).toBeVisible();
+  await dialog.getByLabel('Name').fill('Rogers RO4350B');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText('is the name of a built-in material')).toBeVisible();
+  await dialog.getByLabel('Name').fill('House prepreg');
+  await dialog.getByLabel('Given at').fill('1');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("Saved 'House prepreg'.")).toBeVisible();
+  // own and built-in materials in one list, by name; only the built-in ones are marked
+  const names = await dialog.getByRole('listbox', { name: 'All materials' }).getByRole('option').allTextContents();
+  expect(names.slice(0, 2)).toEqual(['AGC TLY-5built-in', 'Airbuilt-in']);
+  expect(names).toContain('House prepreg');
+  expect(names.indexOf('House prepreg')).toBe(names.indexOf('FR-4 (generic)built-in') + 1);
+  // export downloads the own materials
+  const download = page.waitForEvent('download');
+  await dialog.getByRole('button', { name: 'Export…' }).click();
+  expect((await download).suggestedFilename()).toBe('materials.json');
+  // an unsaved edit asks before closing
+  await dialog.getByLabel('er', { exact: true }).fill('3.3');
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('dialog', { name: 'Discard changes?' }).getByRole('button', { name: 'Discard' }).click();
+  await expect(dialog).toHaveCount(0);
+  // the field picked it and shows its values at the analysis frequency
+  await expect(mat2).toHaveValue('House prepreg');
+  await expect(er2).toBeDisabled();
+  await expect(er2).toHaveValue('3.40');
+  // the solver gets it inline
+  await analyze(page);
+  await expect(page.locator('.description')).toContainText('House prepreg (er 3.4');
+  // kept after a reload, and searchable among the others
+  await page.reload();
+  await expect(mat2).toHaveValue('House prepreg', { timeout: 30_000 });
+  await page.locator('#p-mat1').click();
+  await page.locator('#p-mat1').fill('house');
+  await expect(page.getByRole('listbox', { name: 'Materials' }).getByRole('option').first()).toHaveText('House prepreg');
+  await page.locator('#p-mat1').press('Escape');
+  // deleted from the toolbar's dialog: the field becomes Custom and keeps the values
+  await page.getByRole('button', { name: 'Materials…' }).click();
+  // dielectrics and metals on two tabs
+  const entries = dialog.getByRole('listbox', { name: 'All materials' });
+  await expect(dialog.getByRole('tab', { name: 'Dielectrics' })).toHaveAttribute('aria-selected', 'true');
+  await expect(entries.getByRole('option', { name: 'Copper' })).toHaveCount(0);
+  await dialog.getByRole('tab', { name: 'Metals' }).click();
+  await expect(entries.getByRole('option', { name: 'Copper' })).toBeVisible();
+  await expect(entries.getByRole('option', { name: 'House prepreg' })).toHaveCount(0);
+  await expect(dialog.getByRole('button', { name: 'New metal' })).toBeVisible();
+  await dialog.getByRole('tab', { name: 'Dielectrics' }).click();
+  await dialog.getByRole('option', { name: 'House prepreg' }).click();
+  await page.screenshot({ path: test.info().outputPath('materials-dialog-edit.png') });
+  // the question is a small dialog on top: the material dialog itself stays as it is
+  const box = await dialog.boundingBox();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  const ask = page.getByRole('dialog', { name: 'Delete material?' });
+  await expect(ask).toContainText('It is used by Material (lower half).');
+  expect(await dialog.boundingBox()).toEqual(box);
+  await page.screenshot({ path: test.info().outputPath('materials-delete.png') });
+  // Escape cancels, a second try deletes
+  await page.keyboard.press('Escape');
+  await expect(ask).toHaveCount(0);
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Delete' }).click();
+  await ask.getByRole('button', { name: 'Delete' }).click();
+  await expect(entries.getByRole('option', { name: 'House prepreg' })).toHaveCount(0);
+  await page.screenshot({ path: test.info().outputPath('materials-dialog.png') });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  await expect(mat2).toHaveValue('Custom');
+  await expect(er2).toBeEnabled();
+  await expect(er2).toHaveValue('3.40');
   expect(errors).toEqual([]);
 });

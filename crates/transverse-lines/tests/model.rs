@@ -531,10 +531,10 @@ fn a_library_material_sets_the_numbers_it_controls() {
     let at10 = PlanarParams::from_set(&at10).unwrap();
     assert!((at10.er2 - er).abs() < 1e-12 && (at10.tand2 - tand).abs() < 1e-15);
     assert_eq!(p.sigma, 4.10e7);
-    assert_eq!((p.materials.lower.as_str(), p.materials.conductor.as_str()), ("ro4003c", "gold"));
+    assert_eq!((p.materials.lower.id(), p.materials.conductor.id()), ("ro4003c", "gold"));
     // the untouched groups keep the typed numbers
     let d = PlanarParams::default();
-    assert_eq!((p.er1, p.tand1, p.materials.upper.as_str()), (d.er1, d.tand1, "custom"));
+    assert_eq!((p.er1, p.tand1, p.materials.upper.id()), (d.er1, d.tand1, "custom"));
     // to_set keeps the ids, and the numbers are the same as typed in as custom
     let back = PlanarParams::from_set(&p.to_set()).unwrap();
     assert_eq!(back, p);
@@ -563,4 +563,34 @@ fn material_fields_name_existing_number_fields() {
             }
         }
     }
+}
+
+#[test]
+fn an_own_material_comes_inline_and_is_checked() {
+    use transverse_lines::materials::{Material, Properties};
+    let own = Material {
+        id: "user:7".into(),
+        name: "House prepreg".into(),
+        properties: Properties::Dielectric { er: 3.4, tand: 0.004 },
+        freq_hz: Some(1e9),
+        source: "measured".into(),
+    };
+    let mut set = PlanarLine.defaults();
+    set.set("mat1", ParamValue::Material(Box::new(own.clone())));
+    let p = PlanarParams::from_set(&set).unwrap();
+    assert_eq!((p.er1, p.tand1), (3.4, 0.004), "stated at the analysis frequency of 1 GHz");
+    assert_eq!(p.materials.upper.name(), Some("House prepreg"));
+    assert!(p.materials_summary().contains("upper House prepreg (er 3.4, tan d 0.004)"));
+    assert_eq!(PlanarParams::from_set(&p.to_set()).unwrap(), p);
+    // the same through JSON, as the CLI and the web worker send it
+    let json = serde_json::to_string(&set).unwrap();
+    assert_eq!(PlanarParams::from_set(&serde_json::from_str(&json).unwrap()).unwrap(), p);
+    // an unusable definition and one of the wrong class are refused
+    let mut bad = own.clone();
+    bad.properties = Properties::Dielectric { er: 0.5, tand: 0.0 };
+    set.set("mat1", ParamValue::Material(Box::new(bad)));
+    assert!(PlanarParams::from_set(&set).unwrap_err().to_string().contains("er must be at least 1"));
+    set.set("mat_cond", ParamValue::Material(Box::new(own)));
+    set.set("mat1", ParamValue::Text("custom".into()));
+    assert!(PlanarParams::from_set(&set).is_err());
 }

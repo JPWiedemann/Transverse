@@ -28,12 +28,12 @@ fn get_choice(s: &ParamSet, k: &str, d: usize, n: usize) -> TvResult<usize> {
     if i < n { Ok(i) } else { Err(TvError::InvalidParam(format!("{k}: choice {i} out of range"))) }
 }
 
-/// A material id; missing means "custom" (checked against the library by [`materials::resolve`]).
-fn get_text(s: &ParamSet, k: &str) -> TvResult<String> {
+/// A material pick; missing means "custom" (checked by [`materials::resolve`]).
+fn get_pick(s: &ParamSet, k: &str) -> TvResult<materials::Pick> {
     match s.get(k) {
-        None => Ok(materials::CUSTOM.to_string()),
-        Some(ParamValue::Text(id)) => Ok(id),
-        Some(_) => Err(TvError::InvalidParam(format!("{k}: material id expected"))),
+        None => Ok(materials::Pick::default()),
+        Some(v) => materials::Pick::of_value(&v)
+            .ok_or_else(|| TvError::InvalidParam(format!("{k}: material expected"))),
     }
 }
 
@@ -95,10 +95,10 @@ impl PlanarParams {
             max_nodes: max_nodes as usize,
             margin: get_num(s, "margin", d.margin)?,
             materials: MaterialIds {
-                upper: get_text(s, "mat1")?,
-                lower: get_text(s, "mat2")?,
-                gap: get_text(s, "mat_gap")?,
-                conductor: get_text(s, "mat_cond")?,
+                upper: get_pick(s, "mat1")?,
+                lower: get_pick(s, "mat2")?,
+                gap: get_pick(s, "mat_gap")?,
+                conductor: get_pick(s, "mat_cond")?,
             },
         })
     }
@@ -164,7 +164,7 @@ impl PlanarParams {
         for (k, id) in
             [("mat1", &m.upper), ("mat2", &m.lower), ("mat_gap", &m.gap), ("mat_cond", &m.conductor)]
         {
-            s.set(k, ParamValue::Text(id.clone()));
+            s.set(k, id.to_value());
         }
         s
     }

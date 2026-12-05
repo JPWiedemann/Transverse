@@ -9,6 +9,7 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 use transverse_core::units::{self, FREQ_UNITS, LAMBDA, LEN_UNITS, format_g, parse_number};
+use transverse_lines::materials::Material;
 use transverse_lines::model::{LineModel, ParamKind, ParamSet, ParamSpec, ParamValue, Preset, is_visible};
 
 /// Edit state of one parameter.
@@ -81,12 +82,14 @@ fn is_lambda(unit: &str) -> bool {
 #[derive(Clone, Debug, PartialEq)]
 pub struct FormState {
     pub fields: BTreeMap<&'static str, FieldState>,
+    /// The user's own materials, to pick in material fields (kept in the settings, not per form).
+    pub own_materials: Vec<Material>,
 }
 
 impl FormState {
     /// Form with the line type's defaults in their default display units.
     pub fn new(model: &dyn LineModel) -> Self {
-        let mut s = Self { fields: BTreeMap::new() };
+        let mut s = Self { fields: BTreeMap::new(), own_materials: Vec::new() };
         s.set_params(model, &model.defaults());
         s
     }
@@ -140,7 +143,7 @@ impl FormState {
             match f {
                 FieldState::Flag(b) => set.set(k, ParamValue::Bool(*b)),
                 FieldState::Choice(i) => set.set(k, ParamValue::Num(*i as f64)),
-                FieldState::Material(id) => set.set(k, ParamValue::Text(id.clone())),
+                FieldState::Material(id) => set.set(k, self.material_value(id)),
                 // visibility conditions on a quantity only ask for zero, which is zero in every unit
                 FieldState::Quantity { text, .. } => {
                     if text.trim().replace(',', ".").parse::<f64>() == Ok(0.0) {
@@ -167,7 +170,7 @@ impl FormState {
                 match state {
                     FieldState::Flag(b) => set.set(spec.key, ParamValue::Bool(*b)),
                     FieldState::Choice(i) => set.set(spec.key, ParamValue::Num(*i as f64)),
-                    FieldState::Material(id) => set.set(spec.key, ParamValue::Text(id.clone())),
+                    FieldState::Material(id) => set.set(spec.key, self.material_value(id)),
                     FieldState::Quantity { text, unit } => {
                         if is_lambda(unit) != pass {
                             continue;

@@ -2,6 +2,7 @@
 
 pub mod form;
 pub mod form_materials;
+pub mod material_draft;
 pub mod prefs;
 pub mod settings;
 pub mod targets;

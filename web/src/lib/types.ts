@@ -11,7 +11,7 @@ export type ParamKind =
 
 export type MaterialClass = 'dielectric' | 'conductor';
 
-/** A built-in material (`transverse_lines::materials::Material`). */
+/** A material, built-in or own (`transverse_lines::materials::Material`; own ids start with "user:"). */
 export interface Material {
   id: string;
   name: string;
@@ -58,7 +58,8 @@ export interface LineInfo {
 
 /** Parameters in internal units (lengths in mm, frequencies in Hz); choices by index. */
 /** Lengths in mm, frequencies in Hz, choices as their index, materials as their id. */
-export type ParamSet = Record<string, number | boolean | string>;
+/** Material fields hold an id, or an own material inline (the solver does not know the user's materials). */
+export type ParamSet = Record<string, number | boolean | string | Material>;
 
 export interface LossPoint {
   z0: number;

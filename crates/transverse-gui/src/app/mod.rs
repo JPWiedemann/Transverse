@@ -2,6 +2,9 @@
 
 mod form_panel;
 mod material_picker;
+mod materials_dialog;
+
+use materials_dialog::Action;
 mod tabs;
 mod toolbar;
 
@@ -78,6 +81,8 @@ pub struct App {
     collapsed: BTreeSet<String>,
     /// The material field whose list is open, and the text typed into its search box.
     material_search: Option<(&'static str, String)>,
+    /// The material dialog, while open.
+    materials_dialog: Option<materials_dialog::MaterialsDialog>,
     error: Option<String>,
 }
 
@@ -97,6 +102,7 @@ impl App {
         let model = transverse_lines::find_model(&settings.line_type)
             .unwrap_or_else(|| transverse_lines::registry().remove(0));
         let mut form = FormState::new(&*model);
+        form.own_materials = settings.materials.clone();
         let prefs = Prefs::load(&settings.ui);
         theme::apply(ctx);
         let collapsed = settings
@@ -142,6 +148,7 @@ impl App {
             tab: Tab::CrossSection,
             collapsed,
             material_search: None,
+            materials_dialog: None,
             error: None,
         }
     }
@@ -157,6 +164,7 @@ impl App {
     }
 
     fn save_settings(&mut self) {
+        self.settings.materials = self.form.own_materials.clone();
         let mut ls = LineSettings { fields: self.form.to_saved(), ..Default::default() };
         let target = self.model.synth_targets()[self.synth_target].id;
         ls.extra.insert("synth_target".into(), target.into());
@@ -317,6 +325,8 @@ impl eframe::App for App {
         let content = egui::Frame::new().fill(colors.bg).inner_margin(egui::Margin::symmetric(14, 8));
         egui::CentralPanel::default().frame(content).show(ui, |ui| self.tab_ui(ui));
 
+        self.materials_dialog_ui(ui.ctx());
+
         if let Some(msg) = self.error.clone() {
             egui::Window::new("Error")
                 .collapsible(false)
@@ -334,6 +344,50 @@ impl eframe::App for App {
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
         if let Some(w) = &self.worker {
             w.cancel();
+        }
+        self.save_settings();
+    }
+}
+
+impl App {
+    /// Draw the material dialog, if open, and make the changes it asks for.
+    fn materials_dialog_ui(&mut self, ctx: &egui::Context) {
+        let Some(dialog) = &mut self.materials_dialog else { return };
+        let model = self.model.clone();
+        let form = &self.form;
+        let uses = |id: &str| {
+            form.fields_using(&*model, id)
+                .iter()
+                .map(|s| format!("{} ({})", s.label, s.group.to_lowercase()))
+                .collect()
+        };
+        let own = self.form.own_materials.clone();
+        let Some(action) = dialog.show(ctx, &own, &uses) else { return };
+        let mut own = own;
+        match action {
+            Action::Save(m, assign_to) => {
+                let id = m.id.clone();
+                match own.iter_mut().find(|o| o.id == m.id) {
+                    Some(o) => *o = m,
+                    None => own.push(m),
+                }
+                self.form.set_own_materials(&*model, own);
+                if let Some(key) = assign_to {
+                    self.form.pick_material(&*model, key, &id);
+                }
+            }
+            Action::Delete(id) => {
+                own.retain(|m| m.id != id);
+                self.form.set_own_materials(&*model, own);
+            }
+            Action::Import(added) => {
+                own.extend(added);
+                self.form.set_own_materials(&*model, own);
+            }
+            Action::Close => {
+                self.materials_dialog = None;
+                return;
+            }
         }
         self.save_settings();
     }

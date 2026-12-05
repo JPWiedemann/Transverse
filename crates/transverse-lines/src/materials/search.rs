@@ -4,7 +4,7 @@
 //! finds "duroid", "rgrs" finds "Rogers"). A query word is never put together from several words of the name, so
 //! "3333" finds nothing. Results are ranked by how well the words match.
 
-use super::{Material, MaterialClass, of_class};
+use super::{Material, MaterialClass, library};
 
 /// Lower case, with every character that is neither a letter nor a digit turned into a space.
 fn normalise(s: &str) -> String {
@@ -39,17 +39,39 @@ fn word_score(word: &str, text: &str) -> Option<i32> {
 
 /// How well a query matches a material, `None` if some word of the query is not found.
 pub fn score(query: &str, material: &Material) -> Option<i32> {
-    let text = format!("{} {}", normalise(material.name), normalise(material.id));
+    let text = format!("{} {}", normalise(&material.name), normalise(&material.id));
     normalise(query).split_whitespace().map(|w| word_score(w, &text)).sum()
 }
 
-/// The materials of a class that match the query, best first (in library order for an empty query and among
-/// equal scores).
-pub fn search(class: MaterialClass, query: &str) -> Vec<&'static Material> {
-    let mut found: Vec<(i32, usize, &'static Material)> =
-        of_class(class).enumerate().filter_map(|(k, m)| score(query, m).map(|s| (s, k, m))).collect();
+/// The materials of a class among `materials` that match the query, best first (in the given order for an empty
+/// query and among equal scores).
+pub fn search_in<'a>(
+    materials: impl IntoIterator<Item = &'a Material>,
+    class: MaterialClass,
+    query: &str,
+) -> Vec<&'a Material> {
+    let mut found: Vec<(i32, usize, &'a Material)> = materials
+        .into_iter()
+        .filter(|m| m.class() == class)
+        .enumerate()
+        .filter_map(|(k, m)| score(query, m).map(|s| (s, k, m)))
+        .collect();
     found.sort_by_key(|&(s, k, _)| (-s, k));
     found.into_iter().map(|(_, _, m)| m).collect()
+}
+
+/// The materials of a class, own and built-in together, that match the query: by name (case ignored) for an
+/// empty query, else best first and by name among equal matches. The order of the dropdowns and the material
+/// dialog.
+pub fn search_sorted<'a>(own: &'a [Material], class: MaterialClass, query: &str) -> Vec<&'a Material> {
+    let mut all: Vec<&'a Material> = own.iter().chain(library()).collect();
+    all.sort_by_cached_key(|m| m.name.to_lowercase());
+    search_in(all, class, query)
+}
+
+/// The library materials of a class that match the query, best first.
+pub fn search(class: MaterialClass, query: &str) -> Vec<&'static Material> {
+    search_in(library(), class, query)
 }
 
 /// Whether "Custom" (the values as typed) matches the query: it is offered for an empty query and when the
@@ -65,12 +87,12 @@ mod tests {
     use MaterialClass::{Conductor, Dielectric};
 
     fn ids(class: MaterialClass, q: &str) -> Vec<&'static str> {
-        search(class, q).iter().map(|m| m.id).collect()
+        search(class, q).iter().map(|m| m.id.as_str()).collect()
     }
 
     #[test]
     fn an_empty_query_lists_the_class_in_library_order() {
-        let all: Vec<_> = of_class(Dielectric).map(|m| m.id).collect();
+        let all: Vec<_> = super::super::of_class(Dielectric).map(|m| m.id.as_str()).collect();
         assert_eq!(ids(Dielectric, ""), all);
         assert_eq!(ids(Dielectric, "  "), all);
         assert!(custom_matches(""));
@@ -105,5 +127,21 @@ mod tests {
         let r = ids(Dielectric, "air");
         assert_eq!(r[0], "air");
         assert!(ids(Dielectric, "zzz").is_empty());
+    }
+
+    #[test]
+    fn own_materials_are_searched_with_the_library() {
+        let own = Material {
+            id: "user:1".into(),
+            name: "House prepreg 1080".into(),
+            properties: super::super::Properties::Dielectric { er: 3.4, tand: 0.004 },
+            freq_hz: None,
+            source: String::new(),
+        };
+        let all: Vec<&Material> = std::iter::once(&own).chain(library()).collect();
+        let found = search_in(all.iter().copied(), Dielectric, "prepreg");
+        let names: Vec<&str> = found.iter().map(|m| m.name.as_str()).collect();
+        assert_eq!(names, ["House prepreg 1080", "Rogers RO4450F (prepreg)"]);
+        assert!(search_in(all.iter().copied(), Conductor, "house").is_empty());
     }
 }

@@ -6,7 +6,7 @@ use super::{
     EtchMode, GapMode, GroundCat, LineMatrices, PlanarAnalysis, PlanarFemAnalysis, PlanarParams, Shares,
     Split, WideSide, analytic,
 };
-use crate::materials;
+use crate::materials::Pick;
 use transverse_core::losses::LossModel;
 use transverse_core::units::format_g;
 use transverse_core::{C_LIGHT, NP2DB, guided_wavelength_mm, phase_deg};
@@ -177,9 +177,9 @@ fn geometry_lines(w: &mut String, e: &PlanarParams) {
 }
 
 /// The name of a picked material and the values used, e.g. "Rogers RO4350B (er 3.66, tan d 0.0037)".
-fn material_text(id: &str, values: String) -> String {
-    match materials::find(id) {
-        Some(m) => format!("{} ({values})", m.name),
+fn material_text(pick: &Pick, values: String) -> String {
+    match pick.name() {
+        Some(name) => format!("{name} ({values})"),
         None => values,
     }
 }

@@ -1,10 +1,21 @@
 //! The built-in materials. Laminates carry their maker's design Dk (the value for impedance calculations, see
 //! the help on process vs design Dk) and the Df at the stated frequency.
 
+use std::sync::OnceLock;
+
 use super::{Material, Properties};
 
-const fn conductor(id: &'static str, name: &'static str, sigma: f64, source: &'static str) -> Material {
-    Material { id, name, properties: Properties::Conductor { sigma }, freq_hz: None, source }
+/// A library entry as written below; [`library`] turns them into [`Material`]s.
+struct Entry {
+    id: &'static str,
+    name: &'static str,
+    properties: Properties,
+    freq_hz: Option<f64>,
+    source: &'static str,
+}
+
+const fn conductor(id: &'static str, name: &'static str, sigma: f64, source: &'static str) -> Entry {
+    Entry { id, name, properties: Properties::Conductor { sigma }, freq_hz: None, source }
 }
 
 const fn dielectric(
@@ -14,13 +25,13 @@ const fn dielectric(
     tand: f64,
     freq_hz: Option<f64>,
     source: &'static str,
-) -> Material {
-    Material { id, name, properties: Properties::Dielectric { er, tand }, freq_hz, source }
+) -> Entry {
+    Entry { id, name, properties: Properties::Dielectric { er, tand }, freq_hz, source }
 }
 
 const HANDBOOK: &str = "Resistivity of the pure metal at 20 °C (handbook value).";
 
-static LIBRARY: [Material; 29] = [
+static ENTRIES: [Entry; 29] = [
     conductor("copper", "Copper", 5.8e7, "International Annealed Copper Standard (IACS), 20 °C."),
     conductor("silver", "Silver", 6.30e7, HANDBOOK),
     conductor("gold", "Gold", 4.10e7, HANDBOOK),
@@ -202,5 +213,17 @@ static LIBRARY: [Material; 29] = [
 
 /// All built-in materials, conductors first.
 pub fn library() -> &'static [Material] {
-    &LIBRARY
+    static LIBRARY: OnceLock<Vec<Material>> = OnceLock::new();
+    LIBRARY.get_or_init(|| {
+        ENTRIES
+            .iter()
+            .map(|e| Material {
+                id: e.id.into(),
+                name: e.name.into(),
+                properties: e.properties,
+                freq_hz: e.freq_hz,
+                source: e.source.into(),
+            })
+            .collect()
+    })
 }

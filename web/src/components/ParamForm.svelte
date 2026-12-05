@@ -22,9 +22,12 @@
     onFlag: (key: string, value: boolean) => void;
     onChoice: (key: string, index: number) => void;
     onMaterial: (key: string, id: string) => void;
+    onMaterialAction: (key: string, action: 'save' | 'manage') => void;
   }
-  let { specs, form, controls, presets, onPreset, mats, searchMaterials, invalidKey, collapsed, onToggle, onText, onUnit, onFlag, onChoice, onMaterial }: Props =
+  let { specs, form, controls, presets, onPreset, mats, searchMaterials, invalidKey, collapsed, onToggle, onText, onUnit, onFlag, onChoice, onMaterial, onMaterialAction }: Props =
     $props();
+
+  const allMaterials = $derived([...mats.own, ...mats.library]);
 
   // only what the structure uses, in groups in the order of their first parameter; empty groups are left out
   const groups = $derived.by(() => {
@@ -60,8 +63,9 @@
             invalid={invalidKey === spec.key}
             locked={isLocked(specs, mats, form, spec.key)}
             at={atFrequency(specs, mats, form, spec.key) ? `@ ${frequencyText(specs, form) ?? '?'}` : undefined}
-            library={mats.library}
+            materials={allMaterials}
             {searchMaterials}
+            onMaterialAction={(action) => onMaterialAction(spec.key, action)}
             onText={(t) => onText(spec.key, t)}
             onUnit={(u) => onUnit(spec.key, u)}
             onFlag={(v) => onFlag(spec.key, v)}

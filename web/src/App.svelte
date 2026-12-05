@@ -4,14 +4,15 @@
   import CrossSection from './components/CrossSection.svelte';
   import FieldTab from './components/FieldTab.svelte';
   import LossTab from './components/LossTab.svelte';
+  import MaterialsDialog, { type DialogRequest } from './components/MaterialsDialog.svelte';
   import ParamForm from './components/ParamForm.svelte';
   import ReturnTab from './components/ReturnTab.svelte';
   import Results from './components/Results.svelte';
   import { Cancelled, Engine } from './lib/engine';
   import * as F from './lib/form';
-  import { lineTypes, loadMeta, materialLibrary, materialValuesAt, searchMaterials, paramDefaults, paramSpecs, schematicOf, wavelengthOf } from './lib/meta';
+  import { checkMaterial, lineTypes, loadMeta, materialLibrary, materialValuesAt, searchMaterials, paramDefaults, paramSpecs, schematicOf, wavelengthOf } from './lib/meta';
   import { applyTheme, loadSettings, saveSettings, type FieldMode, type Settings, type Theme, loadTargets } from './lib/settings';
-  import type { AnalysisResult, LineInfo, Material, ParamSet, ParamSpec } from './lib/types';
+  import type { AnalysisResult, LineInfo, Material, MaterialClass, ParamSet, ParamSpec } from './lib/types';
   import { parseNumber, type UnitSystem } from './lib/units';
 
   type Tab = 'cross-section' | 'results' | 'field' | 'return-current' | 'loss';
@@ -33,7 +34,12 @@
   let defaults = $state<ParamSet>({});
   let form = $state<F.FormState>({});
   let library = $state.raw<Material[]>([]);
-  const mats = $derived<F.Materials>({ library, valuesAt: materialValuesAt });
+  /** the user's own materials, kept in the settings (local storage) */
+  let ownMaterials = $state.raw<Material[]>([]);
+  const mats = $derived<F.Materials>({ library, own: ownMaterials, valuesAt: materialValuesAt });
+  const searchWithOwn = (cls: MaterialClass, query: string) => searchMaterials(cls, query, ownMaterials);
+  /** the material dialog, while open */
+  let dialogRequest = $state<DialogRequest | undefined>();
   let wavelength: F.Wavelength = () => undefined;
   let synthTarget = $state('');
   /** the synthesis target values as typed, one per quantity */
@@ -78,7 +84,7 @@
   const current = $derived.by(() => {
     if (!line) return undefined;
     try {
-      return F.toParams(specs, defaults, form, wavelength);
+      return F.toParams(specs, defaults, form, wavelength, ownMaterials);
     } catch {
       return undefined;
     }
@@ -97,6 +103,14 @@
     try {
       await loadMeta();
       library = materialLibrary();
+      // a stored material that the solver would refuse is dropped
+      ownMaterials = settings.materials.filter((m) => {
+        try {
+          return checkMaterial(m) === undefined;
+        } catch {
+          return false;
+        }
+      });
       const first = lineTypes()[0];
       if (!first) throw new Error('no line types in the module');
       selectLine(first);
@@ -160,6 +174,27 @@
   const onFlag = (key: string, value: boolean) => edit({ ...form, [key]: { kind: 'flag', value } });
   const onChoice = (key: string, index: number) => edit({ ...form, [key]: { kind: 'choice', index } });
   const onMaterial = (key: string, id: string) => edit(F.pickMaterial(specs, mats, form, key, id));
+  function onMaterialAction(key: string, action: 'save' | 'manage') {
+    const spec = specs.find((s) => s.key === key);
+    const st = form[key];
+    if (!spec || !('Material' in spec.kind) || st?.kind !== 'material') return;
+    dialogRequest =
+      action === 'save'
+        ? { kind: 'new', cls: spec.kind.Material.class, properties: F.typedProperties(specs, form, key), assignTo: key }
+        : { kind: 'manage', id: st.id === F.CUSTOM ? undefined : st.id };
+  }
+
+  /** Replace the own materials: the form follows (a deleted one becomes Custom), and they are stored. */
+  function setOwnMaterials(list: Material[]) {
+    ownMaterials = list;
+    settings.materials = list;
+    edit(F.ownMaterialsChanged(specs, mats, form));
+  }
+  function saveMaterial(m: Material, assignTo: string | undefined) {
+    const i = ownMaterials.findIndex((x) => x.id === m.id);
+    setOwnMaterials(i < 0 ? [...ownMaterials, m] : ownMaterials.map((x, k) => (k === i ? m : x)));
+    if (assignTo) edit(F.pickMaterial(specs, mats, form, assignTo, m.id));
+  }
 
   function setStatus(text: string, kind: 'info' | 'error' | 'ok' = 'info') {
     status = text;
@@ -168,7 +203,7 @@
 
   function collect(): ParamSet | undefined {
     try {
-      return F.toParams(specs, defaults, form, wavelength);
+      return F.toParams(specs, defaults, form, wavelength, ownMaterials);
     } catch (e) {
       if (e instanceof F.FormError) {
         invalidKey = e.key;
@@ -267,6 +302,7 @@
     <h1>Transverse</h1>
     <span class="line">{line.name}</span>
     <span class="spacer"></span>
+    <button type="button" title="Own materials: make, edit, import and export" onclick={() => (dialogRequest = { kind: 'manage' })}>Materials…</button>
     <label class="theme" title="Lengths, losses and field strengths in the results and plots">
       Units
       <select bind:value={units}>
@@ -287,7 +323,7 @@
   <div class="layout">
     <aside class="side">
       <section class="form" aria-label="Parameters">
-        <ParamForm {specs} {form} {controls} presets={line.presets} onPreset={(p) => edit(F.applyPreset(form, p))} {mats} {searchMaterials} {invalidKey} {collapsed} onToggle={toggleGroup} {onText} {onUnit} {onFlag} {onChoice} {onMaterial} />
+        <ParamForm {specs} {form} {controls} presets={line.presets} onPreset={(p) => edit(F.applyPreset(form, p))} {mats} searchMaterials={searchWithOwn} {invalidKey} {collapsed} onToggle={toggleGroup} {onText} {onUnit} {onFlag} {onChoice} {onMaterial} {onMaterialAction} />
       </section>
       <div class="pinned">
         <Actions
@@ -386,6 +422,20 @@
     {status}
   </footer>
   </div>
+  {#if dialogRequest}
+    <MaterialsDialog
+      request={dialogRequest}
+      own={ownMaterials}
+      {library}
+      search={searchMaterials}
+      check={checkMaterial}
+      uses={(id) => F.fieldsUsing(specs, form, id)}
+      onSave={saveMaterial}
+      onDelete={(id) => setOwnMaterials(ownMaterials.filter((m) => m.id !== id))}
+      onImport={(added) => setOwnMaterials([...ownMaterials, ...added])}
+      onClose={() => (dialogRequest = undefined)}
+    />
+  {/if}
 {/if}
 
 <style>

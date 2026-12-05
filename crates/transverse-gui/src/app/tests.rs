@@ -78,13 +78,16 @@ fn the_side_panel_keeps_its_width() {
     // the longest material names (custom gap material shown)
     app.form.fields.insert("gap_mode", FieldState::Choice(2));
     let longest = |class| {
-        transverse_lines::materials::of_class(class).max_by_key(|m| m.name.len()).map(|m| m.id).unwrap()
+        transverse_lines::materials::of_class(class)
+            .max_by_key(|m| m.name.len())
+            .map(|m| m.id.clone())
+            .unwrap()
     };
     use transverse_lines::materials::MaterialClass::{Conductor, Dielectric};
     for (key, class) in
         [("mat1", Dielectric), ("mat2", Dielectric), ("mat_gap", Dielectric), ("mat_cond", Conductor)]
     {
-        app.form.pick_material(&*model, key, longest(class));
+        app.form.pick_material(&*model, key, &longest(class));
     }
     // and a long frequency named next to the values of the dielectrics
     app.form.fields.insert("f", FieldState::Quantity { text: "2450.12345".into(), unit: "MHz".into() });
@@ -125,4 +128,159 @@ fn the_second_target_is_shown_for_width_and_gap_of_a_pair() {
     // the choice comes before the targets it decides about
     let row = |text: &str| after.iter().position(|t| t == text).unwrap();
     assert!(row("Vary") < row("Target Zdiff") && row("Target Zdiff") < row("Target Zcomm"), "{after:?}");
+}
+
+/// The material dialog draws its list and editor, and an own material saved in it reaches the form and the
+/// settings.
+#[test]
+fn the_material_dialog_draws_and_saves_into_the_form() {
+    use transverse_lines::materials::{MaterialClass, Properties};
+    let ctx = egui::Context::default();
+    let path = std::env::temp_dir().join(format!("transverse-dialog-{}.json", std::process::id()));
+    let mut app = App::with_settings(&ctx, Settings::default(), path.clone(), None);
+    let props = Properties::Dielectric { er: 3.4, tand: 0.004 };
+    app.materials_dialog = Some(materials_dialog::MaterialsDialog::new_material(
+        &[],
+        MaterialClass::Dielectric,
+        Some(props),
+        Some("mat2"),
+    ));
+    let mut drawn = Vec::new();
+    // where the heading is drawn, frame by frame: the dialog must not grow or move
+    let mut heading_y = Vec::new();
+    for _ in 0..12 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 780.0))),
+            ..Default::default()
+        };
+        let frame = ctx.run_ui(input, |ui| app.materials_dialog_ui(ui.ctx()));
+        drawn.clear();
+        frame.shapes.iter().for_each(|s| texts(&s.shape, &mut drawn));
+        let y = frame.shapes.iter().find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.text() == "Materials" => Some(t.pos.y),
+            _ => None,
+        });
+        heading_y.push(y.unwrap_or(f32::NAN));
+    }
+    for t in
+        ["Materials", "Dielectrics", "Metals", "New dielectric", "AGC TLY-5built-in", "Airbuilt-in", "Save"]
+    {
+        assert!(drawn.iter().any(|d| d == t), "{t} not drawn: {drawn:?}");
+    }
+    assert!(!drawn.iter().any(|d| d.starts_with("Copper")), "metals on the dielectric tab: {drawn:?}");
+    assert!(drawn.iter().any(|d| d == "3.4"), "the typed er: {drawn:?}");
+    assert!(heading_y[4..].iter().all(|y| (y - heading_y[4]).abs() < 0.5), "the dialog moves: {heading_y:?}");
+    assert!(heading_y[11] > 0.0, "the dialog left the window: {heading_y:?}");
+    // the same with a built-in material shown (its source wraps)
+    let editing = app.materials_dialog.replace(materials_dialog::MaterialsDialog::open(&[], Some("ro4350b")));
+    let mut y = Vec::new();
+    for _ in 0..12 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 780.0))),
+            ..Default::default()
+        };
+        let frame = ctx.run_ui(input, |ui| app.materials_dialog_ui(ui.ctx()));
+        y.push(frame.shapes.iter().find_map(|s| match &s.shape {
+            Shape::Text(t) if t.galley.text() == "Materials" => Some(t.pos.y),
+            _ => None,
+        }));
+    }
+    assert!(y[4..].iter().all(|v| v.is_some() && *v == y[4]), "the dialog moves: {y:?}");
+    // a metal opens on the metal tab, which lists only metals
+    app.materials_dialog = Some(materials_dialog::MaterialsDialog::open(&[], Some("gold")));
+    for _ in 0..3 {
+        let input = egui::RawInput {
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 780.0))),
+            ..Default::default()
+        };
+        let frame = ctx.run_ui(input, |ui| app.materials_dialog_ui(ui.ctx()));
+        drawn.clear();
+        frame.shapes.iter().for_each(|s| texts(&s.shape, &mut drawn));
+    }
+    assert!(
+        drawn.iter().any(|d| d == "Copperbuilt-in") && drawn.iter().any(|d| d == "New metal"),
+        "{drawn:?}"
+    );
+    assert!(!drawn.iter().any(|d| d.starts_with("Rogers")), "dielectrics on the metal tab: {drawn:?}");
+    // the question to delete is a modal of its own: the dialog under it stays as it is
+    let own = transverse_lines::materials::Material {
+        id: "user:9".into(),
+        name: "Old prepreg".into(),
+        properties: Properties::Dielectric { er: 3.4, tand: 0.004 },
+        freq_hz: None,
+        source: String::new(),
+    };
+    app.form.set_own_materials(&*app.model.clone(), vec![own.clone()]);
+    app.materials_dialog = Some(materials_dialog::MaterialsDialog::open(&[own], Some("user:9")));
+    let heading = |app: &mut App, drawn: &mut Vec<String>| {
+        let mut y = None;
+        for _ in 0..4 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 780.0))),
+                ..Default::default()
+            };
+            let frame = ctx.run_ui(input, |ui| app.materials_dialog_ui(ui.ctx()));
+            drawn.clear();
+            frame.shapes.iter().for_each(|s| texts(&s.shape, drawn));
+            y = frame.shapes.iter().find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == "Materials" => Some(t.pos.y),
+                _ => None,
+            });
+        }
+        y
+    };
+    let before = heading(&mut app, &mut drawn);
+    app.materials_dialog.as_mut().unwrap().ask_delete("user:9".into());
+    let after = heading(&mut app, &mut drawn);
+    assert!(drawn.iter().any(|d| d == "Delete material?"), "{drawn:?}");
+    assert!(drawn.iter().any(|d| d.starts_with("Delete 'Old prepreg'? This cannot be undone.")), "{drawn:?}");
+    // in use: named with the group, as several groups have a field "Material"
+    let model = app.model.clone();
+    app.form.pick_material(&*model, "mat2", "user:9");
+    heading(&mut app, &mut drawn);
+    assert!(drawn.iter().any(|d| d.contains("It is used by Material (lower half).")), "{drawn:?}");
+    assert_eq!(before, after, "the dialog moved");
+    app.form.set_own_materials(&*app.model.clone(), Vec::new());
+    app.materials_dialog = editing;
+    // a save as the dialog hands it over: a name is required
+    let mut draft =
+        transverse_gui::material_draft::Draft::new("user:1".into(), MaterialClass::Dielectric, Some(props));
+    assert_eq!(draft.to_material(&[]).unwrap_err().field, "name");
+    draft.name = "House prepreg".into();
+    let own = draft.to_material(&[]).unwrap();
+    app.form.set_own_materials(&*app.model.clone(), vec![own]);
+    let model = app.model.clone();
+    app.form.pick_material(&*model, "mat2", "user:1");
+    app.save_settings();
+    let (saved, _) = settings::load(&path);
+    assert_eq!(saved.materials[0].name, "House prepreg");
+    assert_eq!(app.form.material_label("user:1"), "House prepreg");
+    std::fs::remove_file(&path).ok();
+}
+
+/// The dialog lists own and built-in materials together, by name (best match first while searching); only the
+/// built-in ones are tagged.
+#[test]
+fn the_material_dialog_sorts_own_and_built_in_materials_together() {
+    use transverse_lines::materials::{Material, MaterialClass, Properties};
+    let own = |id: &str, name: &str| Material {
+        id: id.into(),
+        name: name.into(),
+        properties: Properties::Dielectric { er: 3.4, tand: 0.004 },
+        freq_hz: None,
+        source: String::new(),
+    };
+    let list = [own("user:1", "Zeta core"), own("user:2", "house prepreg")];
+    let names = |q: &str| -> Vec<String> {
+        transverse_lines::materials::search_sorted(&list, MaterialClass::Dielectric, q)
+            .iter()
+            .map(|m| m.name.clone())
+            .collect()
+    };
+    let all = names("");
+    let house = all.iter().position(|n| n == "house prepreg").unwrap();
+    assert_eq!(all.first().map(String::as_str), Some("AGC TLY-5"));
+    assert_eq!(all.last().map(String::as_str), Some("Zeta core"));
+    assert!(all[house - 1].as_str() < "house" && all[house + 1].to_lowercase().as_str() > "house", "{all:?}");
+    assert_eq!(names("prepreg"), ["house prepreg", "Rogers RO4450F (prepreg)"]);
 }
