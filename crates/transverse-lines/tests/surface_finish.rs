@@ -204,6 +204,28 @@ fn enig_hurts_tight_coplanar_lines_most_as_coonrod_shows() {
     assert!(added[0] > added[1] && added[1] > added[2], "{added:?}");
 }
 
+/// Plated before the mask, the finish lies under it too: the same faces as without a mask (the mask is no metal,
+/// so the air solution sees the same structure), and a cutout changes nothing.
+#[test]
+fn a_finish_plated_before_the_mask_lies_under_it_too() {
+    let share = |p: &PlanarParams| {
+        let sol = analyze_fem(p, &p.fem_options(), &Ctl::new()).unwrap();
+        let walls = wall_derivative_fem(p, &sol, &Ctl::new()).unwrap();
+        walls.finish.map_or(0.0, |(fin, _)| fin.get(0, 0) / walls.dl_dn.get(0, 0))
+    };
+    let bare = with(&outer_cpwg(), "enig");
+    let masked = PlanarParams { mask: true, ..bare.clone() };
+    let under = PlanarParams { finish_under_mask: true, ..masked.clone() };
+    // solder mask over bare copper without cutout: no finish at all
+    assert!(masked.finish_stack().unwrap().is_none());
+    let (open, below, below_cut) =
+        (share(&bare), share(&under), share(&PlanarParams { mask_open: 0.25, ..under.clone() }));
+    println!("finish share: no mask {open:.4}, under the mask {below:.4}, with a cutout {below_cut:.4}");
+    assert!((below / open - 1.0).abs() < 0.02 && (below_cut / open - 1.0).abs() < 0.02);
+    // the switch means nothing without a mask
+    assert!(!PlanarParams { finish_under_mask: true, ..bare }.effective().finish_under_mask);
+}
+
 #[test]
 fn copper_without_thickness_takes_the_top_side() {
     let p = PlanarParams { t: 0.0, ..with(&outer_cpwg(), "enig") };

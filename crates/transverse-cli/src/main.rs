@@ -14,7 +14,8 @@
 //! er_mask, tand_mask), e.g. `{"mat2": "ro4350b"}`. The metal's permeability comes from `"mat_cond"` too.
 //!
 //! On an outer layer, `"finish"` puts a surface finish on the exposed copper: `"none"`, `"osp"`, `"enig"`,
-//! `"enepig"`, `"silver"`, `"tin"`, `"hasl_free"` or `"hasl_snpb"`, e.g. `{"upper": false, "finish": "enig"}`.
+//! `"enepig"`, `"silver"`, `"tin"`, `"hasl_free"` or `"hasl_snpb"`, e.g. `{"upper": false, "finish": "enig"}`. With a
+//! solder mask the finish lies in the cutouts only, unless `"finish_under_mask": true` (plated before the mask).
 //!
 //! With `"signals": "pair"` the line is a differential pair: `<target_ohm>` is Zdiff, `d` (the pair gap) can be
 //! varied, and `w_d` finds width and gap for Zdiff and Zcomm together.

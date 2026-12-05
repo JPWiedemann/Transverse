@@ -279,6 +279,12 @@ test('a surface finish on exposed copper: the field, the sketch, the loss split 
   await expect(finish).toHaveCount(0);
   await page.locator('#p-mask_open').fill('50');
   await expect(finish).toBeVisible();
+  // plated before the mask, the finish lies under it too: also without a cutout
+  await page.locator('#p-mask_open').fill('0');
+  await expect(finish).toHaveCount(0);
+  await page.getByLabel('Finish under the mask too').check();
+  await expect(finish).toBeVisible();
+  await page.getByLabel('Finish under the mask too').uncheck();
   await page.getByLabel('With solder mask', { exact: true }).uncheck();
 
   await page.locator('#p-f').fill('10');

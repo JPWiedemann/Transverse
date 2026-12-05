@@ -162,7 +162,12 @@ fn geometry_lines(w: &mut String, e: &PlanarParams) {
         } else {
             "no cutout".to_string()
         };
-        let _ = writeln!(w, "Mask     : solder mask {:.2} um, {lies}, {cutout}", e.mask_t * 1e3);
+        let over = if e.finish_under_mask && finish(&e.finish).is_some_and(|f| !f.is_bare()) {
+            ", over the finish"
+        } else {
+            ""
+        };
+        let _ = writeln!(w, "Mask     : solder mask {:.2} um, {lies}, {cutout}{over}", e.mask_t * 1e3);
     }
     let yn = |on: bool, name: &str| if on { name.to_string() } else { format!("no {name}") };
     let mut parts = Vec::new();
@@ -226,7 +231,12 @@ fn material_parts(e: &PlanarParams) -> Vec<String> {
     let sigma = format!("{} MS/m", format_g(e.sigma / 1e6));
     parts.push(format!("metal {}", material_text(&m.conductor, sigma)));
     if let Some(f) = finish(&e.finish).filter(|f| !f.is_bare()) {
-        parts.push(format!("finish {} ({}) on the exposed copper", f.name, f.summary()));
+        let on = if e.mask && e.finish_under_mask {
+            "on the copper, under the mask too"
+        } else {
+            "on the exposed copper"
+        };
+        parts.push(format!("finish {} ({}) {on}", f.name, f.summary()));
     }
     parts
 }

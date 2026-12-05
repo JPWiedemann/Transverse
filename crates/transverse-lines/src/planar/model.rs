@@ -86,6 +86,7 @@ impl PlanarParams {
             mask: get_flag(s, "mask", d.mask)?,
             mask_t: get_num(s, "mask_t", d.mask_t)?,
             mask_open: get_num(s, "mask_open", d.mask_open)?,
+            finish_under_mask: get_flag(s, "finish_under_mask", d.finish_under_mask)?,
             er_mask: get_num(s, "er_mask", d.er_mask)?,
             tand_mask: get_num(s, "tand_mask", d.tand_mask)?,
             sigma: get_num(s, "sigma", d.sigma)?,
@@ -165,6 +166,7 @@ impl PlanarParams {
             ("upper_same", self.upper_same),
             ("side_walls", self.side_walls),
             ("mask", self.mask),
+            ("finish_under_mask", self.finish_under_mask),
         ] {
             s.set(k, Bool(v));
         }
@@ -438,6 +440,7 @@ impl LineModel for PlanarLine {
             gap_mode: [GapMode::Upper, GapMode::Lower, GapMode::Custom]
                 [get_choice(p, "gap_mode", 0, 3).ok()?],
             mask: flag("mask", d.mask)?,
+            finish_under_mask: flag("finish_under_mask", d.finish_under_mask)?,
             // only whether there is a cutout changes the sketch
             mask_open: if get_num(p, "mask_open", d.mask_open).ok()? > 0.0 { 1.0 } else { 0.0 },
             finish: materials::FINISHES[get_choice(p, "finish", 0, materials::FINISHES.len()).ok()?]

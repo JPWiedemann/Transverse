@@ -43,6 +43,7 @@ const MASKED: Visibility = &[&[is("upper", 0), is("mask", 1)]];
 const EXPOSED: Visibility = &[
     &[is("upper", 0), is("mask", 0)],
     &[is("upper", 0), is("mask", 1), Condition { key: "mask_open", value: 0, not: true }],
+    &[is("upper", 0), is("mask", 1), is("finish_under_mask", 1)],
 ];
 const OWN_UPPER_MATERIAL: Visibility = &[&[is("upper", 1), is("upper_same", 0)]];
 const UPPER_FENCE: Visibility = &[&[is("upper", 1), is("coplanar", 1)]];
@@ -83,7 +84,7 @@ const WIDE_CHOICES: &[&str] = &["bottom", "top"];
 const MESH_CHOICES: &[&str] = &["Auto (target error)", "Manual"];
 
 /// Parameter form of the planar line (defaults equal [`PlanarParams::default`]).
-pub(super) static SPECS: [ParamSpec; 48] = [
+pub(super) static SPECS: [ParamSpec; 49] = [
     spec("signals", "Signals", STRUCTURE, ParamKind::Choice(SIGNAL_CHOICES, 0)),
     spec("coplanar", "Coplanar ground", STRUCTURE, ParamKind::Bool(true)),
     spec("upper", "Upper half (else air above)", STRUCTURE, ParamKind::Bool(true)),
@@ -117,6 +118,7 @@ pub(super) static SPECS: [ParamSpec; 48] = [
     when(spec("mask", "With solder mask", MASK, ParamKind::Bool(false)), OUTER),
     when(spec("mask_t", "Solder mask thickness", MASK, len(0.020, "µm")), MASKED),
     when(spec("mask_open", "Mask cutout (from signal centre)", MASK, len(0.0, "µm")), MASKED),
+    when(spec("finish_under_mask", "Finish under the mask too", MASK, ParamKind::Bool(false)), MASKED),
     when(spec("mat_mask", "Material", MASK, material(Dielectric, &["er_mask", "tand_mask"])), MASKED),
     when(spec("er_mask", "er mask", MASK, num(3.8, "")), MASKED),
     when(spec("tand_mask", "tan d mask", MASK, num(0.025, "")), MASKED),

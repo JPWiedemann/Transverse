@@ -198,8 +198,9 @@ pub fn surface_dl_dn(p: &PlanarParams, sol: &FemSolution, faces: Faces, r0: f64)
     let layer = stack.layers.first();
     let (x0, x1) =
         m.pts.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |(a, b), q| (a.min(q[0]), b.max(q[0])));
+    // the finish lies in the cutouts only, unless it was plated before the mask
     let covered = match (&stack.mask, layer) {
-        (Some(mask), Some(layer)) => mask.spans(layer, x0, x1),
+        (Some(mask), Some(layer)) if !e.finish_under_mask => mask.spans(layer, x0, x1),
         _ => Vec::new(),
     };
     let open_gap = e.gap_mode == GapMode::Upper;

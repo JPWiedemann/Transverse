@@ -24,8 +24,9 @@ pub struct SchematicFlags {
     /// Solder mask (only without an upper half), and whether it has a cutout around the signals.
     pub mask: bool,
     pub mask_cutout: bool,
-    /// A surface finish on the exposed copper.
+    /// A surface finish on the exposed copper, and whether it lies under the mask too.
     pub finish: bool,
+    pub finish_under_mask: bool,
 }
 
 impl SchematicFlags {
@@ -47,6 +48,7 @@ impl SchematicFlags {
             mask: e.mask,
             mask_cutout: e.mask && e.mask_open > 0.0,
             finish: e.finish_stack().is_ok_and(|s| s.is_some()),
+            finish_under_mask: e.finish_under_mask,
         }
     }
 }

@@ -16,6 +16,7 @@ fn flags(plane1: bool, plane2: bool, fence1: bool, fence2: bool, gap_mode: GapMo
         mask: false,
         mask_cutout: false,
         finish: false,
+        finish_under_mask: false,
     }
 }
 
@@ -61,6 +62,8 @@ fn the_finish_covers_the_exposed_copper_only() {
     // a mask with a cutout leaves the middle of the trace's top
     let masked = SchematicFlags { mask: true, mask_cutout: true, ..outer };
     assert_eq!(bands(masked), (2, 0, 1));
+    // plated before the mask: all of it again, under the mask
+    assert_eq!(bands(SchematicFlags { finish_under_mask: true, ..masked }), (4, 4, 1));
     // no finish: nothing, not even in the legend
     assert_eq!(bands(SchematicFlags { finish: false, ..outer }), (0, 0, 0));
 }

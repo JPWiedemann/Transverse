@@ -32,7 +32,8 @@ fn mask_spans(
 
 /// The surface finish on the exposed copper (`x` the ends of the layer, `y` its top and bottom, `trace` as for
 /// [`solder_mask`], `lean` how far etched flanks lean at the top and bottom face): a thin band on the tops, and on
-/// the flanks where the gap is open, but not under the mask. Drawn after the copper.
+/// the flanks where the gap is open, but not under the mask unless it was plated first. Drawn after the copper
+/// (and so over the lower edge of the mask, which lies on it).
 pub(super) fn surface_finish(
     it: &mut Vec<SchemItem>,
     f: &SchematicFlags,
@@ -42,7 +43,7 @@ pub(super) fn surface_finish(
     [lean_top, lean_bottom]: [f64; 2],
 ) {
     let ([x0, x1], [yc, y2], [cx, hw, hd, s]) = (x, y, trace);
-    let covered = if f.mask { mask_spans(f, x, trace).0 } else { Vec::new() };
+    let covered = if f.mask && !f.finish_under_mask { mask_spans(f, x, trace).0 } else { Vec::new() };
     let free = |xm: f64| !covered.iter().any(|[a, b]| xm > *a && xm < *b);
     // the copper pieces and which of their sides are flanks
     let mut pieces = if f.pair {

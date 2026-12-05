@@ -90,6 +90,10 @@ fn the_form_shows_only_what_the_structure_uses() {
     assert!(!all.contains(&"finish") && open.contains(&"finish") && !masked.contains(&"finish"));
     let cut = [("upper", Bool(false)), ("mask", Bool(true)), ("mask_open", Num(0.2))];
     assert!(shown(&with(&cut)).contains(&"finish"));
+    // plated before the mask, it is there without a cutout too; the switch belongs to the mask
+    let under = [("upper", Bool(false)), ("mask", Bool(true)), ("finish_under_mask", Bool(true))];
+    assert!(shown(&with(&under)).contains(&"finish"));
+    assert!(masked.contains(&"finish_under_mask") && !open.contains(&"finish_under_mask"));
     // it stands right after the metal
     let keys: Vec<&str> = PlanarLine.params().iter().map(|p| p.key).collect();
     let pos = |k: &str| keys.iter().position(|x| *x == k).unwrap();

@@ -28,7 +28,10 @@ impl PlanarParams {
             e.mask = false;
         }
         // a finish only where copper is exposed: an outer layer, and not everything under the mask
-        if e.upper || (e.mask && e.mask_open <= 0.0) {
+        if !e.mask {
+            e.finish_under_mask = false;
+        }
+        if e.upper || (e.mask && e.mask_open <= 0.0 && !e.finish_under_mask) {
             e.finish = crate::materials::BARE.into();
         }
         if e.t.is_nan() || e.t <= 0.0 {

@@ -105,6 +105,9 @@ pub struct PlanarParams {
     pub mask_t: f64,
     /// Cutout: no mask within this distance of the centre of each signal conductor [mm] (0: mask everywhere).
     pub mask_open: f64,
+    /// The surface finish was plated before the mask, so it lies under the mask too (else solder mask over bare
+    /// copper: the finish only in the cutouts).
+    pub finish_under_mask: bool,
     pub er_mask: f64,
     pub tand_mask: f64,
     // conductor
@@ -178,6 +181,7 @@ impl Default for PlanarParams {
             mask: false,
             mask_t: 0.020,
             mask_open: 0.0,
+            finish_under_mask: false,
             er_mask: 3.8,
             tand_mask: 0.025,
             sigma: 5.8e7,
