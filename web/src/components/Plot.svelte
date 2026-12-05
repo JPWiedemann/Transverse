@@ -4,6 +4,8 @@
     /** position in data units */
     value: number;
     label: string;
+    /** a fainter grid line (e.g. between the decades of a logarithmic axis) */
+    minor?: boolean;
   }
   export interface Geometry {
     sx: (x: number) => number;
@@ -118,7 +120,7 @@
     </defs>
     <rect x={M.l} y={M.t} width={iw} height={ih} class="frame" />
     {#each xt as t}
-      <line x1={sx(t.value)} x2={sx(t.value)} y1={M.t} y2={M.t + ih} class="grid" />
+      <line x1={sx(t.value)} x2={sx(t.value)} y1={M.t} y2={M.t + ih} class="grid" class:minor={t.minor} />
       <text x={sx(t.value)} y={M.t + ih + 16} text-anchor="middle" class="tick">{t.label}</text>
     {/each}
     {#each yt as t}
@@ -159,6 +161,9 @@
     stroke: var(--border);
     stroke-width: 0.6;
     opacity: 0.7;
+  }
+  .grid.minor {
+    opacity: 0.35;
   }
   .tick {
     font-size: 11px;

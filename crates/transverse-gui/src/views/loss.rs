@@ -3,7 +3,9 @@
 use std::collections::BTreeMap;
 
 use eframe::egui::{self, Color32, vec2};
-use egui_plot::{Line, LineStyle, Plot, PlotBounds, PlotPoints, VLine, uniform_grid_spacer};
+use egui_plot::{
+    GridInput, GridMark, Line, LineStyle, Plot, PlotBounds, PlotPoints, VLine, uniform_grid_spacer,
+};
 use transverse_core::NP2DB;
 use transverse_core::losses::{FreqResponse, sweep};
 use transverse_core::units::{FREQ_UNITS, UnitSystem, factor, format_g, grid_steps_mm, parse_number};
@@ -19,6 +21,8 @@ const DEFAULT_FMAX_HZ: f64 = 20e9;
 /// Extra room to the right when the set frequency is at or above f max, so its marker is not on the
 /// edge of the plot.
 const RANGE_MARGIN: f64 = 1.02;
+/// Default lower end of a logarithmic axis [Hz] (DC has no place on it); the "f min" entry changes it.
+pub const DEFAULT_LOG_FMIN_HZ: f64 = 1e6;
 /// Two lines of values under the plot.
 const READOUT_HEIGHT: f32 = 44.0;
 
@@ -46,11 +50,23 @@ pub struct LossView {
     pending: Option<[f64; 4]>,
     /// Visible bounds as of the last frame.
     bounds: Option<[f64; 4]>,
+    /// Logarithmic frequency axis, from the "f min" entry.
+    log: bool,
+    fmin_text: String,
+    fmin_unit: String,
 }
 
 impl Default for LossView {
     fn default() -> Self {
-        Self { fmax_text: "20".into(), fmax_unit: "GHz".into(), pending: None, bounds: None }
+        Self {
+            fmax_text: "20".into(),
+            fmax_unit: "GHz".into(),
+            pending: None,
+            bounds: None,
+            log: false,
+            fmin_text: "1".into(),
+            fmin_unit: "MHz".into(),
+        }
     }
 }
 
@@ -98,14 +114,81 @@ pub fn y_fit(freq: &dyn FreqResponse, f0_ghz: f64, f1_ghz: f64) -> f64 {
     if m > 0.0 { 1.05 * m } else { 1.0 }
 }
 
+/// The frequency axis: plot x from a frequency in GHz and back. A logarithmic axis plots `log10(f / GHz)`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct FreqAxis {
+    pub log: bool,
+    /// Lower end of a logarithmic axis [Hz].
+    pub fmin_hz: f64,
+}
+
+impl FreqAxis {
+    /// A linear axis from 0.
+    #[cfg(test)]
+    pub const LINEAR: Self = Self { log: false, fmin_hz: DEFAULT_LOG_FMIN_HZ };
+
+    pub fn x(self, f_ghz: f64) -> f64 {
+        if self.log { f_ghz.max(self.fmin_hz / 1e9).log10() } else { f_ghz }
+    }
+
+    pub fn ghz(self, x: f64) -> f64 {
+        if self.log { 10f64.powf(x) } else { x }
+    }
+
+    /// The lower end of the full range [GHz]: 0, or f min on a logarithmic axis.
+    pub fn fmin_ghz(self) -> f64 {
+        if self.log { self.fmin_hz / 1e9 } else { 0.0 }
+    }
+
+    /// The frequencies of the curves [Hz] up to `fmax_hz`: evenly spaced, or evenly in the logarithm from f min.
+    pub fn sweep(self, fmax_hz: f64) -> Vec<f64> {
+        if !self.log || fmax_hz <= self.fmin_hz {
+            return sweep(fmax_hz, POINTS);
+        }
+        let (a, b) = (self.fmin_hz.ln(), fmax_hz.ln());
+        (0..POINTS).map(|k| (a + (b - a) * k as f64 / (POINTS - 1) as f64).exp()).collect()
+    }
+}
+
+/// The lower end of a logarithmic axis [Hz] from the "f min" entry (`None`: not a number): the entry if it lies
+/// above 0 and below `fmax_hz`, else 1 MHz, or a thousandth of `fmax_hz` when that is 1 MHz or less.
+pub fn log_fmin_hz(entry: Option<f64>, fmax_hz: f64) -> f64 {
+    match entry {
+        Some(v) if v > 0.0 && v < fmax_hz => v,
+        _ if DEFAULT_LOG_FMIN_HZ < fmax_hz => DEFAULT_LOG_FMIN_HZ,
+        _ => fmax_hz / 1e3,
+    }
+}
+
+/// A frequency in the largest unit that keeps it at 1 or more, e.g. "1 kHz", "100 MHz", "2.5 GHz".
+pub fn freq_label(hz: f64) -> String {
+    let (u, k) = FREQ_UNITS.iter().rev().find(|(_, k)| hz >= *k * (1.0 - 1e-9)).unwrap_or(&FREQ_UNITS[0]);
+    format!("{} {u}", format_g(hz / k))
+}
+
+/// Grid of a logarithmic axis: a strong line at every decade, weaker ones at 2..9 times it when few decades
+/// are visible.
+pub fn log_grid(input: GridInput) -> Vec<GridMark> {
+    let (lo, hi) = input.bounds;
+    let mut marks = Vec::new();
+    for d in (lo.floor() as i32)..=(hi.ceil() as i32) {
+        marks.push(GridMark { value: d as f64, step_size: 1.0 });
+        if hi - lo < 6.0 {
+            marks.extend((2..10).map(|k| GridMark { value: d as f64 + (k as f64).log10(), step_size: 0.1 }));
+        }
+    }
+    marks.retain(|m| m.value >= lo && m.value <= hi);
+    marks
+}
+
 /// A row of the curves in dB/mm: GHz, conductor, dielectric, total, and the part of the conductor loss on faces
 /// with a surface finish.
 pub type CurveRow = (f64, f64, f64, f64, f64);
 
-/// Curves in dB/mm over `fmax`.
-pub fn curves(freq: &dyn FreqResponse, fmax_hz: f64) -> Vec<CurveRow> {
+/// Curves in dB/mm over `fmax`, at the frequencies of the axis.
+pub fn curves(freq: &dyn FreqResponse, fmax_hz: f64, axis: FreqAxis) -> Vec<CurveRow> {
     let to_db_mm = NP2DB / 1000.0;
-    let fs = sweep(fmax_hz, POINTS);
+    let fs = axis.sweep(fmax_hz);
     freq.sample(&fs)
         .iter()
         .zip(&fs)
@@ -136,10 +219,40 @@ impl LossView {
         }
     }
 
-    /// View of the "Full range" button: from 0 to the end of the plot (including the extra margin).
+    /// The "f min" entry [Hz], if it is a number.
+    fn fmin_entry(&self) -> Option<f64> {
+        parse_number(&self.fmin_text).zip(factor(&FREQ_UNITS, &self.fmin_unit, None)).map(|(v, f)| v * f)
+    }
+
+    /// Whether the "f min" entry cannot be used with a plot up to `fmax_hz`.
+    fn fmin_bad(&self, fmax_hz: f64) -> bool {
+        self.fmin_entry().is_none_or(|v| v <= 0.0 || v >= fmax_hz)
+    }
+
+    /// The frequency axis of a plot up to `fmax_hz`.
+    pub fn axis(&self, fmax_hz: f64) -> FreqAxis {
+        FreqAxis { log: self.log, fmin_hz: log_fmin_hz(self.fmin_entry(), fmax_hz) }
+    }
+
+    /// View of the "Full range" button in plot coordinates: from 0 (f min on a logarithmic axis) to the end of the
+    /// plot (including the extra margin).
     pub fn full_range_bounds(&self, freq: &dyn FreqResponse, floor_hz: f64) -> [f64; 4] {
-        let x1 = self.effective_fmax_hz(floor_hz) / 1e9;
-        [0.0, x1, 0.0, y_fit(freq, 0.0, x1)]
+        let fmax = self.effective_fmax_hz(floor_hz);
+        let axis = self.axis(fmax);
+        let (f0, f1) = (axis.fmin_ghz(), fmax / 1e9);
+        [axis.x(f0), axis.x(f1), 0.0, y_fit(freq, f0, f1)]
+    }
+
+    /// View of the "Fit" button in plot coordinates: the visible frequency range, y scaled to the curves in it.
+    /// Only the plotted frequencies count (f min or 0 to the end of the plot), never a zoomed-out view beyond
+    /// them.
+    pub fn fit_bounds(&self, freq: &dyn FreqResponse, floor_hz: f64) -> [f64; 4] {
+        let fmax = self.effective_fmax_hz(floor_hz);
+        let axis = self.axis(fmax);
+        let (f_lo, f_hi) = (axis.fmin_ghz(), fmax / 1e9);
+        let [x0, x1, ..] = self.bounds.unwrap_or([axis.x(f_lo), axis.x(f_hi), 0.0, 0.0]);
+        let clamp = |x: f64| axis.ghz(x).clamp(f_lo, f_hi);
+        [x0, x1, 0.0, y_fit(freq, clamp(x0), clamp(x1))]
     }
 
     pub fn load(&mut self, ui: &BTreeMap<String, serde_json::Value>) {
@@ -151,11 +264,25 @@ impl LossView {
         {
             self.fmax_unit = u.to_string();
         }
+        if let Some(log) = ui.get("loss_log").and_then(|v| v.as_bool()) {
+            self.log = log;
+        }
+        if let Some(t) = ui.get("fmin_text").and_then(|v| v.as_str()) {
+            self.fmin_text = t.to_string();
+        }
+        if let Some(u) =
+            ui.get("fmin_unit").and_then(|v| v.as_str()).filter(|u| FREQ_UNITS.iter().any(|f| f.0 == *u))
+        {
+            self.fmin_unit = u.to_string();
+        }
     }
 
     pub fn save(&self, ui: &mut BTreeMap<String, serde_json::Value>) {
         ui.insert("fmax_text".into(), self.fmax_text.clone().into());
         ui.insert("fmax_unit".into(), self.fmax_unit.clone().into());
+        ui.insert("loss_log".into(), self.log.into());
+        ui.insert("fmin_text".into(), self.fmin_text.clone().into());
+        ui.insert("fmin_unit".into(), self.fmin_unit.clone().into());
     }
 
     pub fn ui(&mut self, ui: &mut egui::Ui, data: &LossData<'_>) {
@@ -187,11 +314,32 @@ impl LossView {
                 .on_hover_text("keep the frequency range, scale y to the curves in it")
                 .clicked()
             {
-                let [x0, x1, ..] = self.bounds.unwrap_or([0.0, fmax / 1e9, 0.0, 0.0]);
-                self.pending = Some([x0, x1, 0.0, y_fit(freq, x0, x1)]);
+                self.pending = Some(self.fit_bounds(freq, floor));
             }
-            if ui.button("Full range").on_hover_text("0 to f max").clicked() {
+            let range = if self.log { "f min to f max" } else { "0 to f max" };
+            if ui.button("Full range").on_hover_text(range).clicked() {
                 self.pending = Some(self.full_range_bounds(freq, floor));
+            }
+            ui.checkbox(&mut self.log, "Log f").on_hover_text("logarithmic frequency axis, from f min");
+            if self.log {
+                // DC has no place on a logarithmic axis: it starts at f min (above 0, below f max)
+                ui.label("f min");
+                let bad = self.fmin_bad(fmax);
+                ui.add_sized(
+                    [70.0, ui.spacing().interact_size.y],
+                    egui::TextEdit::singleline(&mut self.fmin_text)
+                        .text_color_opt(bad.then_some(theme::of(ui).danger))
+                        .align(egui::Align2::LEFT_CENTER),
+                )
+                .on_hover_text("lower end of the logarithmic axis: above 0 and below f max");
+                egui::ComboBox::from_id_salt("fmin_unit").selected_text(&self.fmin_unit).width(48.0).show_ui(
+                    ui,
+                    |ui| {
+                        for (u, _) in FREQ_UNITS {
+                            ui.selectable_value(&mut self.fmin_unit, u.to_string(), u);
+                        }
+                    },
+                );
             }
         });
         ui.label(format!("Loss vs frequency ({name} = {z:.2} Ohm; {})", dielectrics.caption()));
@@ -199,27 +347,35 @@ impl LossView {
             ui.colored_label(theme::of(ui).warn, note);
         }
 
-        let c = curves(freq, fmax);
+        let axis = self.axis(fmax);
+        let c = curves(freq, fmax, axis);
         let pending = self.pending.take();
         let finish = c.iter().any(|r| r.4 > 0.0);
         let series = |pick: fn(&CurveRow) -> f64| {
-            PlotPoints::from(c.iter().map(|r| [r.0, pick(r)]).collect::<Vec<_>>())
+            PlotPoints::from(c.iter().map(|r| [axis.x(r.0), pick(r)]).collect::<Vec<_>>())
         };
         let total_colour = ui.visuals().text_color();
         let [conductor, dielectric, _] = theme::of(ui).series;
         let grid = theme::plot_grid(ui);
         // the primary (left) axis follows the unit system, the other one shows the second unit
         let (axis_label, k_axis, _, _) = loss_axes(units);
-        let plot = Plot::new(("loss", generation, fmax.to_bits()))
+        let mut plot = Plot::new(("loss", generation, fmax.to_bits(), self.log, axis.fmin_hz.to_bits()))
             .height((ui.available_height() - READOUT_HEIGHT).max(160.0))
-            .x_axis_label("Frequency [GHz]")
+            .x_axis_label(if self.log { "Frequency" } else { "Frequency [GHz]" })
             // a single y axis in the unit of the unit system (the data is dB/mm)
             .y_axis_label(axis_label)
             .y_axis_formatter(move |mark, _| format_g(mark.value * k_axis))
             .y_grid_spacer(uniform_grid_spacer(move |g| grid_steps_mm(g.base_step_size, 1.0 / k_axis)))
-            .default_x_bounds(0.0, fmax / 1e9)
+            .default_x_bounds(axis.x(axis.fmin_ghz()), axis.x(fmax / 1e9))
             .include_y(0.0)
             .grid_color(grid);
+        if self.log {
+            // a line at every decade, labelled with its frequency in its own unit
+            plot = plot.x_grid_spacer(log_grid).x_axis_formatter(|mark, _| {
+                let decade = (mark.value - mark.value.round()).abs() < 1e-9;
+                if decade { freq_label(10f64.powf(mark.value) * 1e9) } else { String::new() }
+            });
+        }
         let resp = nav::configure(plot).show(ui, |pui| {
             nav::wheel_zoom(pui);
             if let Some(v) = pending {
@@ -234,7 +390,10 @@ impl LossView {
             pui.line(curve("Dielectric", series(|r| r.2), dielectric).width(theme::CURVE_WIDTH));
             pui.line(curve("Total", series(|r| r.3), total_colour).width(theme::SUM_WIDTH));
             pui.add(
-                VLine::new("", f_hz / 1e9).color(Color32::GRAY).width(0.9).style(LineStyle::dashed_loose()),
+                VLine::new("", axis.x(f_hz / 1e9))
+                    .color(Color32::GRAY)
+                    .width(0.9)
+                    .style(LineStyle::dashed_loose()),
             );
         });
         let b = resp.transform.bounds();
@@ -256,8 +415,8 @@ impl LossView {
         legend::draw(ui, *resp.transform.frame(), legend::Corner::Left, 0.0, &entries);
 
         // loss at the cursor frequency, evaluated exactly (not read off the sampled curves)
-        let text = match nav::hover_x(&resp).filter(|x| *x > 0.0) {
-            Some(x) => readout_text(freq, x, units),
+        let text = match nav::hover_x(&resp).map(|x| axis.ghz(x)).filter(|f| *f > 0.0) {
+            Some(f) => readout_text(freq, f, units),
             None => "Move the cursor over the plot for the losses at that frequency.".to_string(),
         };
         ui.add_sized(vec2(ui.available_width(), READOUT_HEIGHT - 4.0), egui::Label::new(text).wrap());

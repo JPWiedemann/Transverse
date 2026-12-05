@@ -70,6 +70,27 @@ test('every tab shows its view', async ({ page }) => {
   const box = (await loss.boundingBox())!;
   await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
   await expect(page.locator('.readout')).toContainText('Total:');
+  // a logarithmic frequency axis from f min (1 MHz unless changed), labelled with units
+  const fmin = page.getByLabel('f min', { exact: true });
+  await expect(fmin).toHaveCount(0);
+  await page.getByLabel('Log f').check();
+  await expect(fmin).toHaveValue('1');
+  await expect(page.getByLabel('f min unit')).toHaveValue('MHz');
+  await expect(loss).toContainText('1 MHz');
+  await expect(loss).not.toContainText('1 kHz');
+  await expect(loss).toContainText('1 GHz');
+  await fmin.fill('1');
+  await page.getByLabel('f min unit').selectOption('kHz');
+  await expect(loss).toContainText('1 kHz');
+  await fmin.fill('0');
+  await expect(fmin).toHaveClass(/invalid/);
+  await expect(loss).toContainText('1 MHz');
+  await expect(loss.locator('path.total')).toHaveAttribute('d', /^M/);
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.locator('.readout')).toContainText('Total:');
+  await page.getByLabel('Log f').uncheck();
+  await expect(fmin).toHaveCount(0);
+  await expect(loss).not.toContainText('1 MHz');
 
   await tab(page, 'Field').click();
   await expect(page.getByRole('img', { name: 'Field in the cross-section' })).toBeVisible();
