@@ -28,6 +28,9 @@ export interface Settings {
   lossFmaxUnit: string;
   /** logarithmic frequency axis of the loss plot */
   lossLog: boolean;
+  /** lower end of the logarithmic axis: text and unit */
+  lossFminText: string;
+  lossFminUnit: string;
   fieldMode: FieldMode;
   showEq: boolean;
   showMesh: boolean;
@@ -54,6 +57,8 @@ export function loadSettings(): Settings {
         lossFmaxText: typeof s.lossFmaxText === 'string' ? s.lossFmaxText : '20',
         lossFmaxUnit: typeof s.lossFmaxUnit === 'string' ? s.lossFmaxUnit : 'GHz',
         lossLog: s.lossLog === true,
+        lossFminText: typeof s.lossFminText === 'string' ? s.lossFminText : '1',
+        lossFminUnit: typeof s.lossFminUnit === 'string' ? s.lossFminUnit : 'MHz',
         fieldMode: FIELD_MODES.find((m) => m === s.fieldMode) ?? 'e_db_lines',
         showEq: typeof s.showEq === 'boolean' ? s.showEq : true,
         showMesh: typeof s.showMesh === 'boolean' ? s.showMesh : false,
@@ -102,7 +107,7 @@ export function migrateLines(lines: Record<string, LineSettings>): Record<string
 }
 
 function defaults(): Settings {
-  return { theme: 'system', units: 'metric', lossFmaxText: '20', lossFmaxUnit: 'GHz', lossLog: false, fieldMode: 'e_db_lines', showEq: true, showMesh: false, dbRange: 40, collapsed: [], lines: {}, materials: [] };
+  return { theme: 'system', units: 'metric', lossFmaxText: '20', lossFmaxUnit: 'GHz', lossLog: false, lossFminText: '1', lossFminUnit: 'MHz', fieldMode: 'e_db_lines', showEq: true, showMesh: false, dbRange: 40, collapsed: [], lines: {}, materials: [] };
 }
 
 /** Whether a stored value has the shape of a material (its values are checked by the solver's rules later). */

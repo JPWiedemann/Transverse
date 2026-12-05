@@ -14,7 +14,7 @@ fn curves_cover_the_sweep_and_add_up() {
         mu: Permeability::ONE,
         finish: None,
     };
-    let c = curves(&m, 10e9, FreqAxis { log: false });
+    let c = curves(&m, 10e9, FreqAxis::LINEAR);
     assert_eq!(c.len(), POINTS);
     assert!((c[0].0 - 10.0 / POINTS as f64).abs() < 1e-12 && (c[POINTS - 1].0 - 10.0).abs() < 1e-12);
     assert!(c.iter().all(|r| (r.3 - r.1 - r.2).abs() < 1e-15));
@@ -39,11 +39,11 @@ fn a_finish_adds_its_curve_and_readout() {
         mu: Permeability::ONE,
         finish,
     };
-    let c = curves(&m, 10e9, FreqAxis { log: false });
+    let c = curves(&m, 10e9, FreqAxis::LINEAR);
     assert!(c.iter().all(|r| r.4 > 0.0 && r.4 < r.1));
     assert!(readout_text(&m, 5.0, UnitSystem::Metric).contains("of it on finished faces"));
     let bare = LossModel { finish: None, ..m };
-    assert!(curves(&bare, 10e9, FreqAxis { log: false }).iter().all(|r| r.4 == 0.0));
+    assert!(curves(&bare, 10e9, FreqAxis::LINEAR).iter().all(|r| r.4 == 0.0));
     assert!(!readout_text(&bare, 5.0, UnitSystem::Metric).contains("finished"));
 }
 
@@ -210,27 +210,46 @@ fn full_range_includes_the_extra_margin() {
 }
 
 #[test]
-fn a_logarithmic_axis_runs_from_one_kilohertz() {
-    let log = FreqAxis { log: true };
+fn a_logarithmic_axis_runs_from_f_min() {
+    let log = FreqAxis { log: true, fmin_hz: 1e6 };
     let fs = log.sweep(20e9);
     assert_eq!(fs.len(), POINTS);
-    assert!((fs[0] / LOG_FMIN_HZ - 1.0).abs() < 1e-12 && (fs[POINTS - 1] / 20e9 - 1.0).abs() < 1e-12);
+    assert!((fs[0] / 1e6 - 1.0).abs() < 1e-12 && (fs[POINTS - 1] / 20e9 - 1.0).abs() < 1e-12);
     // evenly spaced in the logarithm
     let r = fs[1] / fs[0];
     assert!(fs.windows(2).all(|w| (w[1] / w[0] / r - 1.0).abs() < 1e-9));
-    // plot x and back; nothing below 1 kHz
+    // plot x and back; nothing below f min
     assert_eq!(log.x(1.0), 0.0);
     assert!((log.ghz(log.x(2.5)) - 2.5).abs() < 1e-12);
-    assert_eq!(log.x(0.0), log.x(1e-6));
-    let lin = FreqAxis { log: false };
+    assert_eq!(log.x(0.0), -3.0);
+    let lin = FreqAxis::LINEAR;
     assert_eq!((lin.x(2.5), lin.ghz(2.5), lin.fmin_ghz()), (2.5, 2.5, 0.0));
-    // the full range starts at 1 kHz, in plot coordinates
-    let m = model();
-    let v = LossView { log: true, ..LossView::default() };
-    let b = v.full_range_bounds(&m, 1e9);
-    assert_eq!(b[0], -6.0);
-    assert!((b[1] - 20f64.log10()).abs() < 1e-12);
     assert_eq!([freq_label(1e3), freq_label(1e8), freq_label(2.5e9)], ["1 kHz", "100 MHz", "2.5 GHz"]);
+}
+
+#[test]
+fn f_min_defaults_to_one_megahertz_and_stays_below_f_max() {
+    assert_eq!(log_fmin_hz(None, 20e9), 1e6);
+    assert_eq!(log_fmin_hz(Some(1e3), 20e9), 1e3);
+    // not above 0, or not below f max: the default
+    for bad in [0.0, -5.0, 20e9, 30e9] {
+        assert_eq!(log_fmin_hz(Some(bad), 20e9), 1e6, "{bad}");
+    }
+    // a plot that ends at or below 1 MHz starts three decades lower
+    assert_eq!(log_fmin_hz(None, 1e6), 1e3);
+    // the view: 1 MHz by default, the entry with its unit, the full range from it
+    let m = model();
+    let mut v = LossView { log: true, ..LossView::default() };
+    assert_eq!(v.axis(20e9).fmin_hz, 1e6);
+    let b = v.full_range_bounds(&m, 1e9);
+    assert_eq!(b[0], -3.0);
+    assert!((b[1] - 20f64.log10()).abs() < 1e-12);
+    (v.fmin_text, v.fmin_unit) = ("10".into(), "kHz".into());
+    assert_eq!(v.axis(20e9).fmin_hz, 1e4);
+    assert!(!v.fmin_bad(20e9) && v.fmin_bad(5e3));
+    v.fmin_text = "abc".into();
+    assert!(v.fmin_bad(20e9));
+    assert_eq!(v.axis(20e9).fmin_hz, 1e6);
 }
 
 #[test]
@@ -247,10 +266,12 @@ fn the_log_grid_marks_decades_and_their_multiples() {
 #[test]
 fn the_log_setting_is_kept() {
     let mut ui = std::collections::BTreeMap::new();
-    LossView { log: true, ..LossView::default() }.save(&mut ui);
+    LossView { log: true, fmin_text: "50".into(), fmin_unit: "kHz".into(), ..LossView::default() }
+        .save(&mut ui);
     let mut v = LossView::default();
     v.load(&ui);
     assert!(v.log);
+    assert_eq!((v.fmin_text.as_str(), v.fmin_unit.as_str()), ("50", "kHz"));
 }
 
 fn model() -> LossModel {

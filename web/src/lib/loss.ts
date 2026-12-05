@@ -15,31 +15,52 @@ export const RANGE_MARGIN = 1.02;
 export const NP2DB = 20 / Math.LN10;
 export const MM_PER_INCH = 25.4;
 
-/** Lowest frequency of a logarithmic axis [Hz]: DC has no place on it. */
-export const LOG_FMIN_HZ = 1e3;
+/** Default lower end of a logarithmic axis [Hz] (DC has no place on it); the "f min" entry changes it. */
+export const DEFAULT_LOG_FMIN_HZ = 1e6;
+
+/** The lower end of a logarithmic axis [Hz] from the "f min" entry (port of `log_fmin_hz`): the entry if it lies
+ * above 0 and below `fmaxHz`, else 1 MHz, or a thousandth of `fmaxHz` when that is 1 MHz or less. */
+export function logFminHz(text: string, unit: string, fmaxHz: number): number {
+  const v = parseNumber(text);
+  const f = factor(FREQ_UNITS, unit, undefined);
+  const entry = v !== undefined && f !== undefined ? v * f : undefined;
+  if (entry !== undefined && entry > 0 && entry < fmaxHz) return entry;
+  return DEFAULT_LOG_FMIN_HZ < fmaxHz ? DEFAULT_LOG_FMIN_HZ : fmaxHz / 1e3;
+}
+
+/** Whether the "f min" entry cannot be used with a plot up to `fmaxHz`. */
+export function fminBad(text: string, unit: string, fmaxHz: number): boolean {
+  const v = parseNumber(text);
+  const f = factor(FREQ_UNITS, unit, undefined);
+  return v === undefined || f === undefined || v * f <= 0 || v * f >= fmaxHz;
+}
 
 /** The frequency axis (port of `FreqAxis` in transverse-gui/views/loss.rs): plot x from a frequency in GHz and
  * back; a logarithmic axis plots log10(f / GHz). */
 export class FreqAxis {
-  constructor(readonly log: boolean) {}
+  /** `fminHz`: lower end of a logarithmic axis [Hz]. */
+  constructor(
+    readonly log: boolean,
+    readonly fminHz = DEFAULT_LOG_FMIN_HZ,
+  ) {}
 
   x(fGhz: number): number {
-    return this.log ? Math.log10(Math.max(fGhz, LOG_FMIN_HZ / 1e9)) : fGhz;
+    return this.log ? Math.log10(Math.max(fGhz, this.fminHz / 1e9)) : fGhz;
   }
 
   ghz(x: number): number {
     return this.log ? 10 ** x : x;
   }
 
-  /** The lower end of the full range [GHz]: 0, or 1 kHz on a logarithmic axis. */
+  /** The lower end of the full range [GHz]: 0, or f min on a logarithmic axis. */
   fminGhz(): number {
-    return this.log ? LOG_FMIN_HZ / 1e9 : 0;
+    return this.log ? this.fminHz / 1e9 : 0;
   }
 
-  /** The frequencies of the curves [Hz] up to `fmaxHz`: evenly spaced, or evenly in the logarithm from 1 kHz. */
+  /** The frequencies of the curves [Hz] up to `fmaxHz`: evenly spaced, or evenly in the logarithm from f min. */
   sweep(fmaxHz: number): number[] {
-    if (!this.log || fmaxHz <= LOG_FMIN_HZ) return sweep(fmaxHz, POINTS);
-    const [a, b] = [Math.log(LOG_FMIN_HZ), Math.log(fmaxHz)];
+    if (!this.log || fmaxHz <= this.fminHz) return sweep(fmaxHz, POINTS);
+    const [a, b] = [Math.log(this.fminHz), Math.log(fmaxHz)];
     return Array.from({ length: POINTS }, (_, k) => Math.exp(a + ((b - a) * k) / (POINTS - 1)));
   }
 }

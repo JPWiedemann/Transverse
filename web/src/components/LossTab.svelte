@@ -9,6 +9,8 @@
     lossAxes,
     readoutText,
     tableRangeNote,
+    fminBad,
+    logFminHz,
     logTicks,
     yTop,
     type Curves,
@@ -38,19 +40,40 @@
     onFmax: (text: string, unit: string) => void;
     /** How the dielectrics change with frequency. */
     dielectrics?: DielectricInfo;
-    /** Logarithmic frequency axis (from 1 kHz). */
+    /** Logarithmic frequency axis, from f min (text and unit of the entry). */
     log: boolean;
     onLog: (on: boolean) => void;
+    fminText: string;
+    fminUnit: string;
+    onFmin: (text: string, unit: string) => void;
   }
-  let { engine, canSample, generation, mode, impedance, fHz, formFHz, units, fmaxText, fmaxUnit, onFmax, dielectrics, log, onLog }: Props =
-    $props();
+  let {
+    engine,
+    canSample,
+    generation,
+    mode,
+    impedance,
+    fHz,
+    formFHz,
+    units,
+    fmaxText,
+    fmaxUnit,
+    onFmax,
+    dielectrics,
+    log,
+    onLog,
+    fminText,
+    fminUnit,
+    onFmin,
+  }: Props = $props();
 
   const floor = $derived(Math.max(fHz, formFHz ?? 0));
   const entryHz = $derived(fmaxHz(fmaxText, fmaxUnit));
   const fmax = $derived(effectiveFmaxHz(entryHz, floor));
   const axes = $derived(lossAxes(units));
   const bad = $derived(parseNumber(fmaxText) === undefined);
-  const axis = $derived(new FreqAxis(log));
+  const axis = $derived(new FreqAxis(log, logFminHz(fminText, fminUnit, fmax)));
+  const fminInvalid = $derived(fminBad(fminText, fminUnit, fmax));
 
   let curves = $state<Curves | undefined>();
   let error = $state('');
@@ -139,8 +162,20 @@
     <span class="weak">plot extended past the set frequency ({formatG(floor / 1e9)} GHz)</span>
   {/if}
   <button onclick={fit} disabled={!curves} title="keep the frequency range, scale y to the curves in it">Fit</button>
-  <button onclick={fullRange} disabled={!curves} title={log ? '1 kHz to f max' : '0 to f max'}>Full range</button>
-  <label title="logarithmic frequency axis, from 1 kHz"><input type="checkbox" checked={log} onchange={(e) => onLog(e.currentTarget.checked)} /> Log f</label>
+  <button onclick={fullRange} disabled={!curves} title={log ? 'f min to f max' : '0 to f max'}>Full range</button>
+  <label title="logarithmic frequency axis, from f min"><input type="checkbox" checked={log} onchange={(e) => onLog(e.currentTarget.checked)} /> Log f</label>
+  {#if log}
+    <!-- DC has no place on a logarithmic axis: it starts at f min (above 0, below f max) -->
+    <label title="lower end of the logarithmic axis: above 0 and below f max">
+      f min
+      <input type="text" inputmode="decimal" class:invalid={fminInvalid} value={fminText} oninput={(e) => onFmin(e.currentTarget.value, fminUnit)} />
+    </label>
+    <select aria-label="f min unit" value={fminUnit} onchange={(e) => onFmin(fminText, e.currentTarget.value)}>
+      {#each FREQ_UNITS as [u]}
+        <option value={u}>{u}</option>
+      {/each}
+    </select>
+  {/if}
 </div>
 <p class="caption">Loss vs frequency ({impedance[0]} = {impedance[1].toFixed(2)} Ohm; {dielectricCaption(dielectrics)})</p>
 {#if tableRangeNote(dielectrics, fmax)}<p class="warn">{tableRangeNote(dielectrics, fmax)}</p>{/if}

@@ -52,6 +52,8 @@
   let lossFmaxText = $state(settings.lossFmaxText);
   let lossFmaxUnit = $state(settings.lossFmaxUnit);
   let lossLog = $state(settings.lossLog);
+  let lossFminText = $state(settings.lossFminText);
+  let lossFminUnit = $state(settings.lossFminUnit);
   let fieldMode = $state<FieldMode>(settings.fieldMode);
   let showEq = $state(settings.showEq);
   let showMesh = $state(settings.showMesh);
@@ -129,6 +131,8 @@
     settings.lossFmaxText = lossFmaxText;
     settings.lossFmaxUnit = lossFmaxUnit;
     settings.lossLog = lossLog;
+    settings.lossFminText = lossFminText;
+    settings.lossFminUnit = lossFminUnit;
     settings.fieldMode = fieldMode;
     settings.showEq = showEq;
     settings.showMesh = showMesh;
@@ -413,6 +417,12 @@
             }}
             log={lossLog}
             onLog={(on) => (lossLog = on)}
+            fminText={lossFminText}
+            fminUnit={lossFminUnit}
+            onFmin={(t, u) => {
+              lossFminText = t;
+              lossFminUnit = u;
+            }}
           />
         {/if}
       {:else}
