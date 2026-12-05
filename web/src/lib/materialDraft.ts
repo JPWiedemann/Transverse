@@ -1,148 +1,124 @@
-// The logic behind the material dialog, without any drawing: the editable draft of an own material, the rules
-// for names and ids, and the file format of import and export. Port of transverse-gui/material_draft.rs.
+// The logic behind the material dialog: the editable draft of an own material with the frequency model of a
+// dielectric, the rules for names and ids, and the file format of import and export. It lives in Rust
+// (`transverse_lines::materials::draft`, shared with the desktop app); these are its calls through the wasm
+// module, which must be loaded first (`loadMeta`).
 
-import { OWN_PREFIX, materialClass } from './form';
-import type { Material, MaterialClass } from './types';
-import { FREQ_UNITS, factor as unitFactor, formatG, parseNumber } from './units';
+import {
+  draft_derived,
+  draft_describes,
+  draft_duplicate,
+  draft_new,
+  draft_of,
+  draft_paste,
+  draft_preview,
+  draft_set_entry,
+  draft_to_material,
+  material_curves,
+  material_next_id,
+  material_notes,
+  material_summary,
+  materials_export,
+  materials_import,
+} from '../../pkg/transverse_wasm.js';
+import type { Material, MaterialClass, MaterialCurves, MaterialProperties } from './types';
+
+export type Model = 'Constant' | 'Wideband' | 'Debye' | 'Table';
+export type WidebandEntry = 'Point' | 'Parameters';
+
+export const MODELS: [Model, string][] = [
+  ['Constant', 'Constant'],
+  ['Wideband', 'Djordjevic-Sarkar'],
+  ['Debye', 'Multi-pole Debye'],
+  ['Table', 'Table'],
+];
 
 /** The texts of an own material as the editor shows them (kept as typed, like the form). */
 export interface Draft {
   /** the id of the material it edits, or the id a new one will get */
   id: string;
   /** not saved yet */
-  isNew: boolean;
-  cls: MaterialClass;
+  is_new: boolean;
+  class: MaterialClass;
   name: string;
+  notes: string;
+  model: Model;
+  /** constant, and the point of a Djordjevic-Sarkar model */
   er: string;
   tand: string;
-  /** the frequency the dielectric values are given at; empty: constant over frequency */
   freq: string;
-  freqUnit: string;
+  freq_unit: string;
+  entry: WidebandEntry;
+  eps_inf: string;
+  delta: string;
+  /** the relaxation band f1, f2: [text, unit] */
+  band: [[string, string], [string, string]];
+  debye_inf: string;
+  /** poles: [step, frequency in pole_unit] */
+  poles: [string, string][];
+  pole_unit: string;
+  /** rows: [frequency in row_unit, Dk, Df] */
+  rows: [string, string, string][];
+  row_unit: string;
   /** conductivity in MS/m */
   sigma: string;
-  notes: string;
 }
 
 /** An error of the draft, with the field it belongs to ('' for the material as a whole). */
 export interface DraftError {
-  field: 'name' | 'er' | 'tand' | 'freq' | 'sigma' | '';
+  field: string;
   message: string;
 }
 
-/** The solver's checks of a material (the wasm module; tests pass their own). */
-export type Check = (m: Material) => string | undefined;
+const js = (x: unknown) => JSON.stringify(x);
 
-const MS_PER_M = 1e6;
-
-/** The draft of an existing material. */
-export function draftOf(m: Material): Draft {
-  const p = m.properties;
-  const d = 'Dielectric' in p;
-  let freq = '';
-  let freqUnit = 'GHz';
-  if (m.freq_hz !== null && m.freq_hz !== undefined) {
-    // the largest unit that keeps it at 1 or more
-    const [u, k] = [...FREQ_UNITS].reverse().find(([, k]) => m.freq_hz! >= k) ?? FREQ_UNITS[0]!;
-    freq = formatG(m.freq_hz / k);
-    freqUnit = u;
-  }
-  return {
-    id: m.id,
-    isNew: false,
-    cls: materialClass(m),
-    name: m.name,
-    er: d ? formatG(p.Dielectric.er) : '',
-    tand: d ? formatG(p.Dielectric.tand) : '',
-    freq,
-    freqUnit,
-    sigma: d ? '' : formatG(p.Conductor.sigma / MS_PER_M),
-    notes: m.source,
-  };
-}
+export const draftOf = (m: Material): Draft => JSON.parse(draft_of(js(m))) as Draft;
 
 /** A new material of a class with the given values (or typical ones). */
-export function newDraft(id: string, cls: MaterialClass, properties?: Material['properties']): Draft {
-  const props = properties ?? (cls === 'dielectric' ? { Dielectric: { er: 4, tand: 0.02 } } : { Conductor: { sigma: 5.8e7 } });
-  return { ...draftOf({ id, name: '', properties: props, freq_hz: null, source: '' }), isNew: true };
-}
+export const newDraft = (id: string, cls: MaterialClass, properties?: MaterialProperties): Draft =>
+  JSON.parse(draft_new(id, cls, properties ? js(properties) : undefined)) as Draft;
 
-/** Why `name` cannot be used by the own material `id`, if it cannot: names are unique among the own materials
- * and differ from the library's (case and surrounding spaces ignored). */
-export function nameClash(name: string, id: string, own: Material[], library: Material[]): string | undefined {
-  const key = name.trim().toLowerCase();
-  if (library.some((m) => m.name.toLowerCase() === key)) return `'${name.trim()}' is the name of a built-in material`;
-  if (own.some((m) => m.id !== id && m.name.trim().toLowerCase() === key)) return `there already is a material named '${name.trim()}'`;
-  return undefined;
-}
-
-/** The material the draft describes, or the first error. */
-export function toMaterial(d: Draft, own: Material[], library: Material[], check: Check): Material | DraftError {
-  const name = d.name.trim();
-  if (!name) return { field: 'name', message: 'the material needs a name' };
-  const clash = nameClash(name, d.id, own, library);
-  if (clash) return { field: 'name', message: clash };
-  const num = (field: DraftError['field'], text: string): number | DraftError =>
-    parseNumber(text) ?? { field, message: `'${text.trim()}' is not a number` };
-  let properties: Material['properties'];
-  let freq_hz: number | null = null;
-  if (d.cls === 'dielectric') {
-    const er = num('er', d.er);
-    if (typeof er !== 'number') return er;
-    const tand = num('tand', d.tand);
-    if (typeof tand !== 'number') return tand;
-    properties = { Dielectric: { er, tand } };
-    if (d.freq.trim()) {
-      const f = num('freq', d.freq);
-      if (typeof f !== 'number') return f;
-      freq_hz = f * (unitFactor(FREQ_UNITS, d.freqUnit, undefined) ?? 1);
-    }
-  } else {
-    const sigma = num('sigma', d.sigma);
-    if (typeof sigma !== 'number') return sigma;
-    properties = { Conductor: { sigma: sigma * MS_PER_M } };
-  }
-  const m: Material = { id: d.id, name, properties, freq_hz, source: d.notes.trim() };
-  const why = check(m);
-  if (why === undefined) return m;
-  const field: DraftError['field'] = why.startsWith('er')
-    ? 'er'
-    : why.startsWith('tan d')
-      ? 'tand'
-      : why.includes('frequency') || why.includes('causal')
-        ? 'freq'
-        : why.includes('conductivity')
-          ? 'sigma'
-          : '';
-  return { field, message: why };
+/** The material the draft describes, or the first error (names unique among `own`, apart from the library's). */
+export function toMaterial(d: Draft, own: Material[]): Material | DraftError {
+  const r = JSON.parse(draft_to_material(js(d), js(own))) as { material: Material } | { error: DraftError };
+  return 'material' in r ? r.material : r.error;
 }
 
 export const isDraftError = (x: Material | DraftError): x is DraftError => 'message' in x && !('properties' in x);
 
-/** An id for a new own material: `user:<n>` above all ids in use. */
-export function nextId(own: Material[]): string {
-  const n = Math.max(0, ...own.map((m) => (m.id.startsWith(OWN_PREFIX) ? Number(m.id.slice(OWN_PREFIX.length)) : 0)).filter(Number.isInteger));
-  return `${OWN_PREFIX}${n + 1}`;
-}
+/** Whether the draft describes the material as it is saved (no unsaved changes). */
+export const describes = (d: Draft, m: Material): boolean => draft_describes(js(d), js(m));
 
-/** A name not used yet, from `name`: "name (2)", "name (3)", ... */
-export function freeName(name: string, own: Material[], library: Material[]): string {
-  const base = name.trim();
-  for (let k = 1; ; k++) {
-    const n = k === 1 ? base : `${base} (${k})`;
-    if (!nameClash(n, '', own, library)) return n;
-  }
-}
+/** The material for the preview (no name needed), null if the draft is not valid. */
+export const draftPreview = (d: Draft): Material | null => JSON.parse(draft_preview(js(d))) as Material | null;
+
+/** eps_inf and delta_eps of the Djordjevic-Sarkar model through the draft's point, if it makes one. */
+export const derived = (d: Draft): { eps_inf: number; delta: number } | null =>
+  JSON.parse(draft_derived(js(d))) as { eps_inf: number; delta: number } | null;
+
+/** The draft with the Djordjevic-Sarkar model entered the other way, the values carried over. */
+export const setEntry = (d: Draft, entry: WidebandEntry): Draft => JSON.parse(draft_set_entry(js(d), entry)) as Draft;
+
+/** Pasted rows (frequency, Dk, Df) as the table; the note says what happened. */
+export const pasteRows = (d: Draft, text: string): { draft: Draft; note: string } =>
+  JSON.parse(draft_paste(js(d), text)) as { draft: Draft; note: string };
 
 /** A copy of a material (built-in or own) as a new own material. */
-export function duplicate(m: Material, own: Material[], library: Material[]): Draft {
-  return { ...draftOf(m), id: nextId(own), isNew: true, name: freeName(`${m.name} (copy)`, own, library) };
-}
+export const duplicate = (m: Material, own: Material[]): Draft => JSON.parse(draft_duplicate(js(m), js(own))) as Draft;
 
-export const FILE_FORMAT = 'transverse-materials';
+/** An id for a new own material. */
+export const nextId = (own: Material[]): string => material_next_id(js(own));
+
+/** A short description of the values ("er 3.66, tan d 0.0037 at 10 GHz", "table, 5 rows, ..."). */
+export const summary = (m: Material): string => material_summary(js(m));
+
+/** er and tan d over frequency, null for a metal. */
+export const curves = (m: Material): MaterialCurves | null => JSON.parse(material_curves(js(m))) as MaterialCurves | null;
+
+/** Notes on a dielectric's model at the analysis frequency [Hz]. */
+export const notes = (m: Material, fHz: number | undefined): string[] => JSON.parse(material_notes(js(m), fHz)) as string[];
 
 /** The text of an export file (the same format as the desktop app's). */
-export const exportText = (own: Material[]): string =>
-  JSON.stringify({ format: FILE_FORMAT, version: 1, materials: own }, null, 2);
+export const exportText = (own: Material[]): string => materials_export(js(own));
 
 export interface Imported {
   added: Material[];
@@ -154,47 +130,4 @@ export interface Imported {
 
 /** Read an exported file: every usable material gets a new id and, on a clash, a new name. Throws for a file
  * that is no material file. */
-export function importText(text: string, own: Material[], library: Material[], check: Check): Imported {
-  let file: unknown;
-  try {
-    file = JSON.parse(text);
-  } catch (e) {
-    throw new Error(`not a material file: ${e instanceof Error ? e.message : String(e)}`);
-  }
-  const f = file as { format?: unknown; materials?: unknown };
-  if (typeof f !== 'object' || f === null || f.format !== FILE_FORMAT || !Array.isArray(f.materials))
-    throw new Error('not a material file');
-  const out: Imported = { added: [], skipped: [], renamed: [] };
-  const all = [...own];
-  for (const raw of f.materials as unknown[]) {
-    const r = raw as Partial<Material>;
-    const name = typeof r?.name === 'string' ? r.name : '?';
-    if (typeof r !== 'object' || r === null || typeof r.properties !== 'object' || r.properties === null) {
-      out.skipped.push([name, 'not a material']);
-      continue;
-    }
-    const m: Material = {
-      id: nextId(all),
-      name,
-      properties: r.properties,
-      freq_hz: typeof r.freq_hz === 'number' ? r.freq_hz : null,
-      source: typeof r.source === 'string' ? r.source : '',
-    };
-    let why: string | undefined;
-    try {
-      why = check(m);
-    } catch (e) {
-      why = e instanceof Error ? e.message : String(e);
-    }
-    if (why !== undefined) {
-      out.skipped.push([name, why]);
-      continue;
-    }
-    const free = freeName(name, all, library);
-    if (free !== name.trim()) out.renamed.push([name, free]);
-    m.name = free;
-    all.push(m);
-    out.added.push(m);
-  }
-  return out;
-}
+export const importText = (text: string, own: Material[]): Imported => JSON.parse(materials_import(text, js(own))) as Imported;

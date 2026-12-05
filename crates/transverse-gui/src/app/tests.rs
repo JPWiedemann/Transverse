@@ -138,11 +138,11 @@ fn the_material_dialog_draws_and_saves_into_the_form() {
     let ctx = egui::Context::default();
     let path = std::env::temp_dir().join(format!("transverse-dialog-{}.json", std::process::id()));
     let mut app = App::with_settings(&ctx, Settings::default(), path.clone(), None);
-    let props = Properties::Dielectric { er: 3.4, tand: 0.004 };
+    let props = Properties::dielectric(3.4, 0.004);
     app.materials_dialog = Some(materials_dialog::MaterialsDialog::new_material(
         &[],
         MaterialClass::Dielectric,
-        Some(props),
+        Some(props.clone()),
         Some("mat2"),
     ));
     let mut drawn = Vec::new();
@@ -206,7 +206,7 @@ fn the_material_dialog_draws_and_saves_into_the_form() {
     let own = transverse_lines::materials::Material {
         id: "user:9".into(),
         name: "Old prepreg".into(),
-        properties: Properties::Dielectric { er: 3.4, tand: 0.004 },
+        properties: Properties::dielectric(3.4, 0.004),
         freq_hz: None,
         source: String::new(),
     };
@@ -243,8 +243,11 @@ fn the_material_dialog_draws_and_saves_into_the_form() {
     app.form.set_own_materials(&*app.model.clone(), Vec::new());
     app.materials_dialog = editing;
     // a save as the dialog hands it over: a name is required
-    let mut draft =
-        transverse_gui::material_draft::Draft::new("user:1".into(), MaterialClass::Dielectric, Some(props));
+    let mut draft = transverse_gui::material_draft::Draft::new(
+        "user:1".into(),
+        MaterialClass::Dielectric,
+        Some(props.clone()),
+    );
     assert_eq!(draft.to_material(&[]).unwrap_err().field, "name");
     draft.name = "House prepreg".into();
     let own = draft.to_material(&[]).unwrap();
@@ -266,7 +269,7 @@ fn the_material_dialog_sorts_own_and_built_in_materials_together() {
     let own = |id: &str, name: &str| Material {
         id: id.into(),
         name: name.into(),
-        properties: Properties::Dielectric { er: 3.4, tand: 0.004 },
+        properties: Properties::dielectric(3.4, 0.004),
         freq_hz: None,
         source: String::new(),
     };
@@ -283,4 +286,55 @@ fn the_material_dialog_sorts_own_and_built_in_materials_together() {
     assert_eq!(all.last().map(String::as_str), Some("Zeta core"));
     assert!(all[house - 1].as_str() < "house" && all[house + 1].to_lowercase().as_str() > "house", "{all:?}");
     assert_eq!(names("prepreg"), ["house prepreg", "Rogers RO4450F (prepreg)"]);
+}
+
+/// Every dielectric model has its editor and a preview, and none of them moves the dialog.
+#[test]
+fn the_material_dialog_edits_every_dielectric_model() {
+    use transverse_core::dielectric::{MultiDebye, Pole, Table, TableRow};
+    use transverse_lines::materials::{MaterialClass, Properties};
+    let ctx = egui::Context::default();
+    let path = std::env::temp_dir().join(format!("transverse-models-{}.json", std::process::id()));
+    let mut app = App::with_settings(&ctx, Settings::default(), path, None);
+    let row = |f: f64, er: f64, tand: f64| TableRow { f, er, tand };
+    let models = [
+        (Properties::dielectric(3.4, 0.004), vec!["Constant", "The same values at every frequency."]),
+        (
+            Properties::Debye(MultiDebye { eps_inf: 3.2, poles: vec![Pole { delta: 0.4, f: 2e8 }] }),
+            vec!["Multi-pole Debye", "+ Pole", "Pole frequency", "MHz", "200"],
+        ),
+        (
+            Properties::Table(Table::new(vec![row(1e9, 3.6, 0.01), row(1e10, 3.5, 0.012)])),
+            vec!["Table", "Dk (er)", "Paste rows…", "3.6", "0.012"],
+        ),
+    ];
+    for (props, expect) in models {
+        app.materials_dialog = Some(materials_dialog::MaterialsDialog::new_material(
+            &[],
+            MaterialClass::Dielectric,
+            Some(props),
+            None,
+        ));
+        let mut drawn = Vec::new();
+        let mut y = Vec::new();
+        for _ in 0..8 {
+            let input = egui::RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(1280.0, 780.0))),
+                ..Default::default()
+            };
+            let frame = ctx.run_ui(input, |ui| app.materials_dialog_ui(ui.ctx()));
+            drawn.clear();
+            frame.shapes.iter().for_each(|s| texts(&s.shape, &mut drawn));
+            y.push(frame.shapes.iter().find_map(|s| match &s.shape {
+                Shape::Text(t) if t.galley.text() == "Materials" => Some(t.pos.y),
+                _ => None,
+            }));
+        }
+        for t in expect.iter().chain(&["tan d"]) {
+            assert!(drawn.iter().any(|d| d == t), "{t} not drawn: {drawn:?}");
+        }
+        // the preview at the analysis frequency of the form (1 GHz)
+        assert!(drawn.iter().any(|d| d.starts_with("At the analysis frequency (1 GHz)")), "{drawn:?}");
+        assert!(y[3..].iter().all(|v| v.is_some() && *v == y[3]), "the dialog moves: {y:?}");
+    }
 }

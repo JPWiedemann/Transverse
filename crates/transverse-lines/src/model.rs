@@ -419,6 +419,36 @@ pub struct Analysis {
     pub freq: Vec<Box<dyn FreqResponse>>,
     pub field: Option<FieldData>,
     pub accuracy: Option<Accuracy>,
+    /// How the dielectrics change over the frequencies of `freq`.
+    pub dielectrics: DielectricInfo,
+}
+
+/// How the dielectrics of an analysis change with frequency: for the caption and the notes of the loss plot.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct DielectricInfo {
+    /// At least one dielectric changes with frequency (the losses come from a sweep).
+    pub dispersive: bool,
+    /// The ranges of the material tables in use [Hz]: outside, a table's end values hold.
+    pub tables: Vec<(f64, f64)>,
+}
+
+impl DielectricInfo {
+    /// What the loss plot says of the dielectrics.
+    pub fn caption(&self) -> &'static str {
+        if self.dispersive { "er, tan d of the materials at each frequency" } else { "er, tan d constant" }
+    }
+
+    /// A note when a plot from 0 to `fmax_hz` shows much of the frequencies outside a material table.
+    pub fn range_note(&self, fmax_hz: f64) -> Option<String> {
+        use transverse_core::units::format_g;
+        // the plot starts at 0: a table that begins in its first 2 % is fine
+        let (a, b) = *self.tables.iter().find(|(a, b)| fmax_hz > b * (1.0 + 1e-9) || *a > 0.02 * fmax_hz)?;
+        Some(format!(
+            "Outside {} to {} GHz a material table holds its end values.",
+            format_g(a / 1e9),
+            format_g(b / 1e9)
+        ))
+    }
 }
 
 // ---------------------------------------------------------------------------------------------

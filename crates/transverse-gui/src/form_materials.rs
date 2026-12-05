@@ -72,9 +72,7 @@ impl FormState {
             Some(parse_number(text)? * factor(target, unit, None)?)
         };
         match class {
-            MaterialClass::Dielectric => {
-                Some(Properties::Dielectric { er: value(fields[0])?, tand: value(fields[1])? })
-            }
+            MaterialClass::Dielectric => Some(Properties::dielectric(value(fields[0])?, value(fields[1])?)),
             MaterialClass::Conductor => Some(Properties::Conductor { sigma: value(fields[0])? }),
         }
     }
@@ -254,7 +252,7 @@ mod tests {
         let own = Material {
             id: "user:1".into(),
             name: "House prepreg".into(),
-            properties: Properties::Dielectric { er: 3.4, tand: 0.004 },
+            properties: Properties::dielectric(3.4, 0.004),
             freq_hz: None,
             source: String::new(),
         };
@@ -269,7 +267,7 @@ mod tests {
         assert_eq!((p.er1, p.materials.upper.name()), (3.4, Some("House prepreg")));
         // an edit of the material shows at once
         let mut changed = own.clone();
-        changed.properties = Properties::Dielectric { er: 3.3, tand: 0.004 };
+        changed.properties = Properties::dielectric(3.3, 0.004);
         f.set_own_materials(&m, vec![changed]);
         assert_eq!(text(&f, "er1"), "3.30");
         // deleted: custom, with the values it showed
@@ -283,7 +281,7 @@ mod tests {
     fn typed_values_become_the_properties_of_a_new_material() {
         let m = PlanarLine;
         let f = FormState::new(&m);
-        assert_eq!(f.typed_properties(&m, "mat2"), Some(Properties::Dielectric { er: 3.66, tand: 0.02 }));
+        assert_eq!(f.typed_properties(&m, "mat2"), Some(Properties::dielectric(3.66, 0.02)));
         assert_eq!(f.typed_properties(&m, "mat_cond"), Some(Properties::Conductor { sigma: 5.8e7 }));
         assert_eq!(f.typed_properties(&m, "w"), None);
     }

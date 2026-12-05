@@ -358,10 +358,17 @@ fn to_analysis(title: &str, p: &PlanarParams, a: PlanarFemAnalysis) -> TvResult<
         report: report_fem(title, p, &a),
         field: Some(FieldData::from_mesh(field_data_fem(p, s)?)),
         accuracy: Some(fem_accuracy(s)),
-        freq: std::iter::once(a.loss)
-            .chain(a.second.as_ref().map(|second| second.loss))
-            .map(|loss| Box::new(loss) as _)
-            .collect(),
+        dielectrics: crate::model::DielectricInfo {
+            dispersive: a.dispersion.is_some(),
+            tables: p.dispersive_dielectrics().iter().filter_map(|d| d.valid_range()).collect(),
+        },
+        freq: match a.dispersion {
+            Some(d) => d.into_iter().map(|l| Box::new(l) as _).collect(),
+            None => std::iter::once(a.loss)
+                .chain(a.second.as_ref().map(|second| second.loss))
+                .map(|loss| Box::new(loss) as _)
+                .collect(),
+        },
     })
 }
 

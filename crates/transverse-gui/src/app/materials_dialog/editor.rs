@@ -1,18 +1,21 @@
 //! The editor of the material dialog: an own material's draft, or a built-in material read-only.
 
 use eframe::egui::{self, RichText, TextEdit, Ui};
-use transverse_core::units::{FREQ_UNITS, format_g};
+use transverse_core::units::format_g;
 use transverse_gui::material_draft::duplicate;
 use transverse_lines::materials::{self, Material, MaterialClass, Properties};
 
-use super::{Action, LABEL_WIDTH, MaterialsDialog};
+use super::preview::preview_ui;
+use super::{Action, LABEL_WIDTH, MaterialsDialog, dielectric};
 
 impl MaterialsDialog {
     pub(super) fn editor_ui(&mut self, ui: &mut Ui, own: &[Material]) -> Option<Action> {
         let error = self.error.clone();
-        let Some(draft) = &mut self.draft else {
+        let f_hz = self.f_hz;
+        let Self { draft, paste, .. } = self;
+        let Some(draft) = draft else {
             match self.selected.as_deref().and_then(materials::find) {
-                Some(m) => return self.builtin_ui(ui, m),
+                Some(m) => return self.builtin_ui(ui, m, own),
                 None => {
                     ui.weak("Pick a material on the left, or make a new one.");
                     return None;
@@ -46,38 +49,7 @@ impl MaterialsDialog {
         });
         field_error(ui, "name");
         match draft.class {
-            MaterialClass::Dielectric => {
-                row(ui, "er", &mut |ui| {
-                    ui.add(TextEdit::singleline(&mut draft.er).desired_width(110.0));
-                });
-                field_error(ui, "er");
-                row(ui, "tan d", &mut |ui| {
-                    ui.add(TextEdit::singleline(&mut draft.tand).desired_width(110.0));
-                });
-                field_error(ui, "tand");
-                row(ui, "Given at", &mut |ui| {
-                    ui.add(
-                        TextEdit::singleline(&mut draft.freq).hint_text("any frequency").desired_width(110.0),
-                    );
-                    egui::ComboBox::from_id_salt("draft_freq_unit")
-                        .selected_text(&draft.freq_unit)
-                        .width(64.0)
-                        .show_ui(ui, |ui| {
-                            for (u, _) in FREQ_UNITS {
-                                ui.selectable_value(&mut draft.freq_unit, u.to_string(), u);
-                            }
-                        });
-                });
-                field_error(ui, "freq");
-                ui.horizontal(|ui| {
-                    ui.add_space(LABEL_WIDTH + 8.0);
-                    ui.weak(if draft.freq.trim().is_empty() {
-                        "Empty: the same values at every frequency."
-                    } else {
-                        "Follows the Djordjevic-Sarkar model through these values."
-                    });
-                });
-            }
+            MaterialClass::Dielectric => dielectric::fields(ui, draft, error.as_ref(), paste),
             MaterialClass::Conductor => {
                 row(ui, "Conductivity", &mut |ui| {
                     ui.add(TextEdit::singleline(&mut draft.sigma).desired_width(110.0));
@@ -87,9 +59,13 @@ impl MaterialsDialog {
             }
         }
         row(ui, "Notes", &mut |ui| {
-            ui.add(TextEdit::multiline(&mut draft.notes).desired_rows(3).desired_width(300.0));
+            ui.add(TextEdit::multiline(&mut draft.notes).desired_rows(2).desired_width(300.0));
         });
         field_error(ui, "");
+        if draft.class == MaterialClass::Dielectric {
+            ui.add_space(6.0);
+            preview_ui(ui, draft.preview().as_ref(), f_hz);
+        }
         ui.add_space(8.0);
         let dirty = self.dirty(own);
         let mut action = None;
@@ -116,7 +92,7 @@ impl MaterialsDialog {
     }
 
     /// A built-in material: read-only, with a button to make an editable copy.
-    fn builtin_ui(&mut self, ui: &mut Ui, m: &Material) -> Option<Action> {
+    fn builtin_ui(&mut self, ui: &mut Ui, m: &Material, own: &[Material]) -> Option<Action> {
         ui.label(RichText::new(&m.name).strong());
         ui.weak("Built-in material (read-only)");
         ui.add_space(6.0);
@@ -126,27 +102,33 @@ impl MaterialsDialog {
                 ui.label(value);
             });
         };
-        match m.properties {
-            Properties::Dielectric { er, tand } => {
+        match &m.properties {
+            Properties::Dielectric { er, tand, .. } => {
+                let (er, tand) = (*er, *tand);
                 line(ui, "er", format_g(er));
                 line(ui, "tan d", format_g(tand));
                 let at = m.freq_hz.map_or("any frequency".into(), |f| format!("{} GHz", format_g(f / 1e9)));
                 line(ui, "Given at", at);
             }
             Properties::Conductor { sigma } => {
-                line(ui, "Conductivity", format!("{} MS/m", format_g(sigma / 1e6)))
+                line(ui, "Conductivity", format!("{} MS/m", format_g(*sigma / 1e6)))
             }
+            _ => line(ui, "Model", m.summary()),
         }
         ui.horizontal_top(|ui| {
             ui.add_sized([LABEL_WIDTH, 20.0], egui::Label::new("Source"));
             ui.add(egui::Label::new(&m.source).wrap());
         });
+        if m.class() == MaterialClass::Dielectric {
+            ui.add_space(6.0);
+            preview_ui(ui, Some(m), self.f_hz);
+        }
         ui.add_space(8.0);
         if ui.button("Duplicate to edit").clicked() {
             self.draft = None;
             let id = m.id.clone();
             self.selected = None;
-            self.draft = Some(duplicate(materials::find(&id)?, &[]));
+            self.draft = Some(duplicate(materials::find(&id)?, own));
         }
         None
     }

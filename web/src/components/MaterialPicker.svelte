@@ -4,9 +4,9 @@
   // built-in ones tagged). Closed it shows the
   // picked material; typing, the arrow keys, Enter and Escape work as in a search box with a list. Below the
   // materials: "Save as material…" (on Custom) and "Manage materials…", which open the material dialog.
+  import { summary } from '../lib/materialDraft';
   import { CUSTOM, isOwn } from '../lib/form';
   import type { Material, MaterialClass } from '../lib/types';
-  import { formatG } from '../lib/units';
 
   /** Height of the open list [px]: about a dozen entries. */
   const MAX_HEIGHT = 320;
@@ -88,14 +88,9 @@
     if (x === MANAGE) return 'Make, edit, import and export own materials';
     const m = byId(x);
     if (!m) return 'The values as typed';
-    const p = m.properties;
-    const values =
-      'Dielectric' in p
-        ? `er ${formatG(p.Dielectric.er)}, tan d ${formatG(p.Dielectric.tand)}`
-        : `${formatG(p.Conductor.sigma / 1e6)} MS/m`;
-    const at = m.freq_hz ? ` at ${formatG(m.freq_hz / 1e9)} GHz` : '';
+    const values = summary(m);
     const own = isOwn(m) ? '\nOwn material' : '';
-    return m.source ? `${values}${at}${own}\n${m.source}` : `${values}${at}${own}`;
+    return m.source ? `${values}${own}\n${m.source}` : `${values}${own}`;
   }
 
   function show() {

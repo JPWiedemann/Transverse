@@ -13,14 +13,17 @@
   // dialog as the desktop app's (transverse-gui/src/app/materials_dialog.rs).
   import { isOwn, materialClass } from '../lib/form';
   import * as D from '../lib/materialDraft';
-  import { FREQ_UNITS, formatG } from '../lib/units';
+  import { formatG } from '../lib/units';
+  import DielectricFields from './DielectricFields.svelte';
+  import MaterialPreview from './MaterialPreview.svelte';
 
   interface Props {
     request: DialogRequest;
     own: Material[];
     library: Material[];
     search: (cls: MaterialClass, query: string, own: Material[]) => { ids: string[] };
-    check: D.Check;
+    /** the analysis frequency of the form [Hz], marked in the preview */
+    fHz: number | undefined;
     /** the labels of the form fields that show a material */
     uses: (id: string) => string[];
     onSave: (m: Material, assignTo: string | undefined) => void;
@@ -28,7 +31,7 @@
     onImport: (added: Material[]) => void;
     onClose: () => void;
   }
-  let { request, own, library, search, check, uses, onSave, onDelete, onImport, onClose }: Props = $props();
+  let { request, own, library, search, fHz, uses, onSave, onDelete, onImport, onClose }: Props = $props();
 
   type Next = { kind: 'select'; id: string } | { kind: 'tab'; cls: MaterialClass } | { kind: 'new'; cls: MaterialClass } | { kind: 'duplicate'; id: string } | { kind: 'close' };
   type Confirm = { kind: 'discard'; next: Next } | { kind: 'delete'; id: string };
@@ -75,9 +78,9 @@
   /** Whether the draft holds changes that are not saved. */
   const dirty = $derived.by(() => {
     if (!draft) return false;
-    if (draft.isNew) return true;
+    if (draft.is_new) return true;
     const m = own.find((x) => x.id === draft!.id);
-    return !m || JSON.stringify(D.draftOf(m)) !== JSON.stringify(draft);
+    return !m || !D.describes($state.snapshot(draft) as D.Draft, m);
   });
 
   /** Own and built-in materials of the tab together: by name, or best match first while searching (the order of
@@ -104,7 +107,7 @@
       const m = byId(next.id);
       if (!m) return;
       selected = undefined;
-      draft = D.duplicate(m, own, library);
+      draft = D.duplicate(m, own);
     } else {
       dialog?.close();
       onClose();
@@ -113,7 +116,7 @@
 
   function save() {
     if (!draft) return;
-    const r = D.toMaterial($state.snapshot(draft), own, library, check);
+    const r = D.toMaterial($state.snapshot(draft) as D.Draft, own);
     if (D.isDraftError(r)) {
       error = r;
       return;
@@ -122,7 +125,7 @@
     onSave(r, assignTo);
     assignTo = undefined;
     selected = r.id;
-    draft = { ...draft, isNew: false, name: r.name };
+    draft = { ...draft, is_new: false, name: r.name };
     message = { text: `Saved '${r.name}'.`, error: false };
   }
 
@@ -167,7 +170,7 @@
     e.currentTarget.value = '';
     if (!file) return;
     try {
-      const r = D.importText(await file.text(), own, library, check);
+      const r = D.importText(await file.text(), own);
       let text = `Imported ${r.added.length} material(s).`;
       if (r.renamed.length > 0) text += ` Renamed: ${r.renamed.map(([, n]) => n).join(', ')}.`;
       if (r.skipped.length > 0) text += ` Skipped: ${r.skipped.map(([n, why]) => `${n} (${why})`).join(', ')}.`;
@@ -189,16 +192,16 @@
   }
 
   function tip(m: Material): string {
-    const p = m.properties;
-    const values = 'Dielectric' in p ? `er ${formatG(p.Dielectric.er)}, tan d ${formatG(p.Dielectric.tand)}` : `${formatG(p.Conductor.sigma / 1e6)} MS/m`;
-    const at = m.freq_hz ? ` at ${formatG(m.freq_hz / 1e9)} GHz` : '';
-    return m.source ? `${values}${at}\n${m.source}` : `${values}${at}`;
+    const values = D.summary(m);
+    return m.source ? `${values}\n${m.source}` : values;
   }
 
-  const fieldError = (field: D.DraftError['field']) => (error?.field === field ? error.message : undefined);
+  const fieldError = (field: string) => (error?.field === field ? error.message : undefined);
+  /** what the preview shows of the draft (null while it is not valid) */
+  const preview = $derived(draft?.class === 'dielectric' ? D.draftPreview($state.snapshot(draft) as D.Draft) : null);
 </script>
 
-{#snippet err(field: D.DraftError['field'])}
+{#snippet err(field: string)}
   {#if fieldError(field)}<span class="error">{fieldError(field)}</span>{/if}
 {/snippet}
 
@@ -238,47 +241,33 @@
       </div>
       <div class="buttons">
         <button type="button" onclick={() => go({ kind: 'new', cls: tab })}>{tab === 'dielectric' ? 'New dielectric' : 'New metal'}</button>
-        <button type="button" disabled={!shownId || draft?.isNew} onclick={() => shownId && go({ kind: 'duplicate', id: shownId })}>Duplicate</button>
-        <button type="button" disabled={!shownId || draft?.isNew || !own.some((m) => m.id === shownId)} onclick={() => shownId && (confirm = { kind: 'delete', id: shownId })}>Delete</button>
+        <button type="button" disabled={!shownId || draft?.is_new} onclick={() => shownId && go({ kind: 'duplicate', id: shownId })}>Duplicate</button>
+        <button type="button" disabled={!shownId || draft?.is_new || !own.some((m) => m.id === shownId)} onclick={() => shownId && (confirm = { kind: 'delete', id: shownId })}>Delete</button>
       </div>
     </div>
 
     <div class="editor">
       {#if draft}
-        <h3>{draft.isNew ? 'New' : 'Own'} {draft.cls === 'dielectric' ? 'dielectric' : 'metal'}</h3>
+        <h3>{draft.is_new ? 'New' : 'Own'} {draft.class === 'dielectric' ? 'dielectric' : 'metal'}</h3>
         <div class="grid">
           <label for="md-name">Name</label>
           <input id="md-name" type="text" bind:value={draft.name} />
           {@render err('name')}
-          {#if draft.cls === 'dielectric'}
-            <label for="md-er">er</label>
-            <input id="md-er" type="text" inputmode="decimal" class="num" bind:value={draft.er} />
-            {@render err('er')}
-            <label for="md-tand">tan d</label>
-            <input id="md-tand" type="text" inputmode="decimal" class="num" bind:value={draft.tand} />
-            {@render err('tand')}
-            <label for="md-freq">Given at</label>
-            <span class="row">
-              <input id="md-freq" type="text" inputmode="decimal" class="num" placeholder="any frequency" bind:value={draft.freq} />
-              <select aria-label="Frequency unit" bind:value={draft.freqUnit}>
-                {#each FREQ_UNITS as [u] (u)}<option value={u}>{u}</option>{/each}
-              </select>
-            </span>
-            {@render err('freq')}
-            <span></span>
-            <span class="hint">{draft.freq.trim() ? 'Follows the Djordjevic-Sarkar model through these values.' : 'Empty: the same values at every frequency.'}</span>
+          {#if draft.class === 'dielectric'}
+            <DielectricFields bind:draft {error} />
           {:else}
             <label for="md-sigma">Conductivity</label>
             <span class="row"><input id="md-sigma" type="text" inputmode="decimal" class="num" bind:value={draft.sigma} /> <span class="hint">MS/m</span></span>
             {@render err('sigma')}
           {/if}
           <label for="md-notes">Notes</label>
-          <textarea id="md-notes" rows="3" bind:value={draft.notes}></textarea>
+          <textarea id="md-notes" rows="2" bind:value={draft.notes}></textarea>
           {@render err('')}
         </div>
+        {#if draft.class === 'dielectric'}<MaterialPreview material={preview} {fHz} />{/if}
         <div class="buttons">
           <button type="button" class="primary" disabled={!dirty} onclick={save}>Save</button>
-          <button type="button" disabled={!dirty || draft.isNew} onclick={() => selected && select(selected)}>Revert</button>
+          <button type="button" disabled={!dirty || draft.is_new} onclick={() => selected && select(selected)}>Revert</button>
         </div>
       {:else if builtin}
         <h3>{builtin.name}</h3>
@@ -288,11 +277,14 @@
             <dt>er</dt><dd>{formatG(builtin.properties.Dielectric.er)}</dd>
             <dt>tan d</dt><dd>{formatG(builtin.properties.Dielectric.tand)}</dd>
             <dt>Given at</dt><dd>{builtin.freq_hz ? `${formatG(builtin.freq_hz / 1e9)} GHz` : 'any frequency'}</dd>
-          {:else}
+          {:else if 'Conductor' in builtin.properties}
             <dt>Conductivity</dt><dd>{formatG(builtin.properties.Conductor.sigma / 1e6)} MS/m</dd>
+          {:else}
+            <dt>Model</dt><dd>{D.summary(builtin)}</dd>
           {/if}
           <dt>Source</dt><dd>{builtin.source}</dd>
         </dl>
+        {#if materialClass(builtin) === 'dielectric'}<MaterialPreview material={builtin} {fHz} />{/if}
         <div class="buttons">
           <button type="button" onclick={() => go({ kind: 'duplicate', id: builtin.id })}>Duplicate to edit</button>
         </div>
@@ -333,7 +325,7 @@
 
 <style>
   dialog {
-    width: min(860px, calc(100vw - 32px));
+    width: min(900px, calc(100vw - 32px));
     max-height: calc(100vh - 32px);
     padding: 16px 18px;
     background: var(--panel);
@@ -382,7 +374,7 @@
   .body {
     display: flex;
     gap: 16px;
-    min-height: 420px;
+    min-height: 500px;
   }
   .list {
     flex: 0 0 290px;
@@ -402,7 +394,7 @@
   }
   .entries {
     flex: 1;
-    max-height: 360px;
+    max-height: 420px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
@@ -438,9 +430,12 @@
   .hint {
     color: var(--muted);
   }
+  /* long tables and the preview scroll; the dialog keeps its size */
   .editor {
     flex: 1;
     min-width: 0;
+    max-height: 500px;
+    overflow-y: auto;
   }
   .grid {
     display: grid;

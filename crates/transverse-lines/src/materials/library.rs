@@ -26,7 +26,7 @@ const fn dielectric(
     freq_hz: Option<f64>,
     source: &'static str,
 ) -> Entry {
-    Entry { id, name, properties: Properties::Dielectric { er, tand }, freq_hz, source }
+    Entry { id, name, properties: Properties::Dielectric { er, tand, band: None }, freq_hz, source }
 }
 
 const HANDBOOK: &str = "Resistivity of the pure metal at 20 °C (handbook value).";
@@ -220,7 +220,7 @@ pub fn library() -> &'static [Material] {
             .map(|e| Material {
                 id: e.id.into(),
                 name: e.name.into(),
-                properties: e.properties,
+                properties: e.properties.clone(),
                 freq_hz: e.freq_hz,
                 source: e.source.into(),
             })

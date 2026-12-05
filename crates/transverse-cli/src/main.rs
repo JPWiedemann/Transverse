@@ -93,14 +93,9 @@ fn read_params(path: Option<&str>) -> Result<PlanarParams, String> {
 
 /// The built-in materials with their ids.
 fn cmd_materials() -> Result<ExitCode, String> {
-    use transverse_lines::materials::{Properties, library};
+    use transverse_lines::materials::library;
     for m in library() {
-        let values = match m.properties {
-            Properties::Dielectric { er, tand } => format!("er {er}, tan d {tand}"),
-            Properties::Conductor { sigma } => format!("sigma {} MS/m", sigma / 1e6),
-        };
-        let at = m.freq_hz.map(|f| format!(" at {} GHz", f / 1e9)).unwrap_or_default();
-        println!("{:12} {:34} {values}{at}", m.id, m.name);
+        println!("{:12} {:34} {}", m.id, m.name, m.summary());
         println!("{:12} {}", "", m.source);
     }
     Ok(ExitCode::SUCCESS)

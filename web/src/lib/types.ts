@@ -11,11 +11,33 @@ export type ParamKind =
 
 export type MaterialClass = 'dielectric' | 'conductor';
 
+/** What a material is: a dielectric (constant, or Djordjevic-Sarkar through its values at `freq_hz` within `band`
+ * [Hz]), a multi-pole Debye model, a table of measured rows, or a metal. */
+export type MaterialProperties =
+  | { Dielectric: { er: number; tand: number; band?: [number, number] | null } }
+  | { Debye: { eps_inf: number; poles: { delta: number; f: number }[] } }
+  | { Table: { f: number; er: number; tand: number }[] }
+  | { Conductor: { sigma: number } };
+
+/** er and tan d of a dielectric over frequency, for the preview; `table` is the range a table covers [Hz]. */
+export interface MaterialCurves {
+  f: number[];
+  er: number[];
+  tand: number[];
+  table: [number, number] | null;
+}
+
+/** How the dielectrics of an analysis change with frequency (`transverse_lines::model::DielectricInfo`). */
+export interface DielectricInfo {
+  dispersive: boolean;
+  tables: [number, number][];
+}
+
 /** A material, built-in or own (`transverse_lines::materials::Material`; own ids start with "user:"). */
 export interface Material {
   id: string;
   name: string;
-  properties: { Dielectric: { er: number; tand: number } } | { Conductor: { sigma: number } };
+  properties: MaterialProperties;
   /** the frequency the values are given at [Hz] */
   freq_hz: number | null;
   source: string;
@@ -180,6 +202,7 @@ export interface Summary {
   /** the same results as cards and tables */
   sheet: ResultSheet;
   accuracy: Accuracy | null;
+  dielectrics: DielectricInfo;
   has_field: boolean;
 }
 

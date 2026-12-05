@@ -22,6 +22,9 @@ struct Lumped {
 pub fn report(title: &str, p: &PlanarParams, a: &PlanarAnalysis) -> String {
     let sol = &a.sol;
     let mut s = heading(title, p);
+    if let Some(w) = p.table_warning() {
+        let _ = writeln!(s, "(!) {w}\n");
+    }
     let lumped = Lumped { z0: sol.z0, eeff: sol.eeff, l: sol.l, c: sol.c };
     mode_lines(&mut s, p, "Z0", &lumped, &a.loss, &a.split);
     analytic_line(&mut s, p);
@@ -50,6 +53,9 @@ pub fn report(title: &str, p: &PlanarParams, a: &PlanarAnalysis) -> String {
 pub fn report_fem(title: &str, p: &PlanarParams, a: &PlanarFemAnalysis) -> String {
     let sol = &a.sol;
     let mut s = heading(title, p);
+    if let Some(w) = p.table_warning() {
+        let _ = writeln!(s, "(!) {w}\n");
+    }
     let lumped = |k: usize| {
         let m = &sol.modes[k];
         Lumped { z0: m.z0, eeff: m.eeff, l: m.l, c: m.c }

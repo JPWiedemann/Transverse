@@ -2,6 +2,7 @@
 
 pub mod control;
 pub mod dielectric;
+pub mod dispersive;
 pub mod error;
 pub mod fd2d;
 pub mod fem;

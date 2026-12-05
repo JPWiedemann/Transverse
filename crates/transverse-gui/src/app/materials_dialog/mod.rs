@@ -10,14 +10,16 @@ use super::material_picker::{material_entry, material_tip};
 use crate::theme;
 
 mod confirm;
+mod dielectric;
 mod editor;
 mod footer;
+mod preview;
 
 /// Width of the list column [points].
 const LIST_WIDTH: f32 = 290.0;
 /// Height of the list and editor columns [points]. Fixed: a separator between them would otherwise take the
 /// available height, which in a modal grows with the dialog from frame to frame (it crept up out of view).
-const BODY_HEIGHT: f32 = 440.0;
+const BODY_HEIGHT: f32 = 500.0;
 /// Width of the labels in the editor [points].
 const LABEL_WIDTH: f32 = 120.0;
 
@@ -60,6 +62,9 @@ pub(super) struct MaterialsDialog {
     message: Option<(String, bool)>,
     /// A form field to set to the material once it is saved ("Save as material…").
     assign_to: Option<&'static str>,
+    /// The analysis frequency of the form [Hz], marked in the preview.
+    f_hz: Option<f64>,
+    paste: dielectric::Paste,
 }
 
 impl MaterialsDialog {
@@ -73,6 +78,8 @@ impl MaterialsDialog {
             error: None,
             message: None,
             assign_to: None,
+            f_hz: None,
+            paste: dielectric::Paste::default(),
         }
     }
 
@@ -106,6 +113,7 @@ impl MaterialsDialog {
 
     fn select(&mut self, own: &[Material], id: &str) {
         self.error = None;
+        self.paste = dielectric::Paste::default();
         if let Some(m) = own.iter().find(|m| m.id == id) {
             self.selected = Some(id.to_string());
             self.draft = Some(Draft::of(m));
@@ -121,7 +129,7 @@ impl MaterialsDialog {
     fn dirty(&self, own: &[Material]) -> bool {
         match &self.draft {
             Some(d) if d.is_new => true,
-            Some(d) => own.iter().find(|m| m.id == d.id).is_none_or(|m| Draft::of(m) != *d),
+            Some(d) => own.iter().find(|m| m.id == d.id).is_none_or(|m| !d.describes(m)),
             None => false,
         }
     }
@@ -138,6 +146,7 @@ impl MaterialsDialog {
 
     fn proceed(&mut self, own: &[Material], next: Next) -> Option<Action> {
         self.error = None;
+        self.paste = dielectric::Paste::default();
         self.assign_to = None;
         match next {
             Next::Select(id) => self.select(own, &id),
@@ -160,16 +169,19 @@ impl MaterialsDialog {
         None
     }
 
-    /// Draw the dialog; `uses` names the form fields that show a material. Returns what the app has to do.
+    /// Draw the dialog; `uses` names the form fields that show a material, `f_hz` is the analysis frequency.
+    /// Returns what the app has to do.
     pub(super) fn show(
         &mut self,
         ctx: &egui::Context,
         own: &[Material],
         uses: &dyn Fn(&str) -> Vec<String>,
+        f_hz: Option<f64>,
     ) -> Option<Action> {
+        self.f_hz = f_hz;
         let mut action = None;
         let modal = egui::Modal::new(Id::unique("materials_dialog")).show(ctx, |ui| {
-            ui.set_width(860.0);
+            ui.set_width(900.0);
             ui.heading("Materials");
             ui.add_space(4.0);
             let mut tab = None;
@@ -195,7 +207,12 @@ impl MaterialsDialog {
                 ui.add_sized([12.0, BODY_HEIGHT], egui::Separator::default().vertical());
                 ui.vertical(|ui| {
                     ui.set_min_height(BODY_HEIGHT);
-                    action = action.take().or(self.editor_ui(ui, own));
+                    // long tables and the preview scroll; the dialog keeps its size
+                    egui::ScrollArea::vertical()
+                        .id_salt("material_editor")
+                        .max_height(BODY_HEIGHT)
+                        .auto_shrink([false, true])
+                        .show(ui, |ui| action = action.take().or(self.editor_ui(ui, own)));
                 });
             });
             ui.separator();
@@ -222,21 +239,24 @@ impl MaterialsDialog {
         ui.add(TextEdit::singleline(&mut self.query).hint_text("Search…").desired_width(f32::INFINITY));
         ui.add_space(4.0);
         let shown_id = self.draft.as_ref().map(|d| d.id.clone()).or(self.selected.clone());
-        egui::ScrollArea::vertical().max_height(360.0).auto_shrink([false, false]).show(ui, |ui| {
-            let found = search_sorted(own, self.tab, &self.query);
-            if found.is_empty() {
-                ui.weak("No match");
-            }
-            for m in found {
-                let text = material_entry(ui, m);
-                let r = ui
-                    .selectable_label(shown_id.as_deref() == Some(&m.id), text)
-                    .on_hover_text(material_tip(m));
-                if r.clicked() && shown_id.as_deref() != Some(&m.id) {
-                    next = Some(Next::Select(m.id.clone()));
+        egui::ScrollArea::vertical().max_height(BODY_HEIGHT - 80.0).auto_shrink([false, false]).show(
+            ui,
+            |ui| {
+                let found = search_sorted(own, self.tab, &self.query);
+                if found.is_empty() {
+                    ui.weak("No match");
                 }
-            }
-        });
+                for m in found {
+                    let text = material_entry(ui, m);
+                    let r = ui
+                        .selectable_label(shown_id.as_deref() == Some(&m.id), text)
+                        .on_hover_text(material_tip(m));
+                    if r.clicked() && shown_id.as_deref() != Some(&m.id) {
+                        next = Some(Next::Select(m.id.clone()));
+                    }
+                }
+            },
+        );
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             let new = match self.tab {

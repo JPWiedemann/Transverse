@@ -404,6 +404,7 @@
             {units}
             fmaxText={lossFmaxText}
             fmaxUnit={lossFmaxUnit}
+            dielectrics={result?.summary.dielectrics}
             onFmax={(t, u) => {
               lossFmaxText = t;
               lossFmaxUnit = u;
@@ -428,7 +429,7 @@
       own={ownMaterials}
       {library}
       search={searchMaterials}
-      check={checkMaterial}
+      fHz={formFHz}
       uses={(id) => F.fieldsUsing(specs, form, id)}
       onSave={saveMaterial}
       onDelete={(id) => setOwnMaterials(ownMaterials.filter((m) => m.id !== id))}

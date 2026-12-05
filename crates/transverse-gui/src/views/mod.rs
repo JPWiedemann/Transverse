@@ -67,6 +67,7 @@ mod tests {
                 view.ui(
                     ui,
                     &LossData {
+                        dielectrics: &transverse_lines::model::DielectricInfo::default(),
                         freq: &*a.freq[0],
                         impedance: ("Z0", m.z0),
                         f_hz: m.f_hz,
@@ -86,6 +87,7 @@ mod tests {
                 view.ui(
                     ui,
                     &LossData {
+                        dielectrics: &transverse_lines::model::DielectricInfo::default(),
                         freq: &*a.freq[0],
                         impedance: ("Z0", m.z0),
                         f_hz: m.f_hz,
@@ -102,6 +104,7 @@ mod tests {
                 view.ui(
                     ui,
                     &LossData {
+                        dielectrics: &transverse_lines::model::DielectricInfo::default(),
                         freq: &*a.freq[0],
                         impedance: ("Z0", m.z0),
                         f_hz: m.f_hz,

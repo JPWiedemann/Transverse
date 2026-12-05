@@ -12,6 +12,7 @@
 //!
 //! All lengths in mm, frequency in Hz.
 
+mod dispersion;
 mod fem;
 mod fem_analysis;
 mod fem_field;
@@ -36,6 +37,7 @@ mod structure;
 mod synthesis;
 mod wheeler;
 
+pub use dispersion::{SWEEP_RANGE, dispersive_losses};
 pub use fem::{FemOptions, FemSolution, analyze_fem};
 pub use fem_analysis::{ModeAnalysis, PlanarFemAnalysis, analysis_from_fem, full_analysis_fem};
 pub use fem_field::field_data_fem;

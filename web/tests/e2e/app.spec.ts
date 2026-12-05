@@ -514,7 +514,10 @@ test('own materials are made, picked, kept, exported and deleted in the material
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByText('is the name of a built-in material')).toBeVisible();
   await dialog.getByLabel('Name').fill('House prepreg');
-  await dialog.getByLabel('Given at').fill('1');
+  // a laminate: Djordjevic-Sarkar through er and tan d at 1 GHz
+  await dialog.getByLabel('Model').selectOption('Wideband');
+  await expect(dialog.getByLabel('At', { exact: true })).toHaveValue('1');
+  await expect(dialog.getByRole('img', { name: 'er over frequency' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Save' }).click();
   await expect(dialog.getByText("Saved 'House prepreg'.")).toBeVisible();
   // own and built-in materials in one list, by name; only the built-in ones are marked
@@ -577,5 +580,49 @@ test('own materials are made, picked, kept, exported and deleted in the material
   await expect(mat2).toHaveValue('Custom');
   await expect(er2).toBeEnabled();
   await expect(er2).toHaveValue('3.40');
+  expect(errors).toEqual([]);
+});
+
+test('a measured table is pasted into a new dielectric, previewed, and swept in the loss plot', async ({ page }) => {
+  const errors = watchErrors(page);
+  const dialog = page.getByRole('dialog', { name: 'Materials' });
+  await page.getByRole('button', { name: 'Materials…' }).click();
+  await dialog.getByRole('button', { name: 'New dielectric' }).click();
+  await dialog.getByLabel('Name').fill('Measured core');
+  await dialog.getByLabel('Model').selectOption('Table');
+  await dialog.getByRole('button', { name: 'Paste rows…' }).click();
+  await dialog.getByLabel('Pasted rows').fill('f\tDk\tDf\n0,1\t3,7\t0,01\n1\t3,6\t0,012\nbad line\n10\t3,5\t0,015');
+  await dialog.getByRole('button', { name: 'Take rows' }).click();
+  await expect(dialog.getByText('Pasted 3 rows (header skipped); skipped line 4')).toBeVisible();
+  await expect(dialog.getByLabel('Dk of row 2')).toHaveValue('3.6');
+  // the preview, with the values at the analysis frequency (1 GHz: a row)
+  await expect(dialog.getByRole('img', { name: 'tan d over frequency' })).toBeVisible();
+  await expect(dialog.getByText('At the analysis frequency (1 GHz): er 3.6, tan d 0.012')).toBeVisible();
+  // the pointer over a plot reads its value off at that frequency
+  await dialog.getByRole('img', { name: 'tan d over frequency' }).hover();
+  await expect(dialog.getByText(/^At the hovered frequency \([\d.]+ [kMGT]?Hz\): er [\d.]+, tan d [\d.]+$/)).toBeVisible();
+  await dialog.getByRole('img', { name: 'er over frequency' }).hover({ position: { x: 5, y: 5 } });
+  await expect(dialog.getByText('Point at a plot to read off its values.')).toBeVisible();
+  // a row out of order is sorted on save; a bad cell names its row
+  await dialog.getByLabel('Df of row 3').fill('x');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("row 3: 'x' is not a number")).toBeVisible();
+  await dialog.getByLabel('Df of row 3').fill('0.015');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByText("Saved 'Measured core'.")).toBeVisible();
+  await page.screenshot({ path: test.info().outputPath('materials-table.png') });
+  await dialog.getByRole('button', { name: 'Close' }).click();
+  // picked for the lower half (the upper half the same)
+  const mat2 = page.locator('#p-mat2');
+  await mat2.click();
+  await mat2.fill('measured');
+  await mat2.press('Enter');
+  await expect(mat2).toHaveValue('Measured core');
+  await expect(page.locator('#p-er2')).toHaveValue('3.60');
+  await analyze(page);
+  await tab(page, 'Loss vs f').click();
+  await expect(page.getByText(/er, tan d of the materials at each frequency/)).toBeVisible();
+  // the default plot runs to 20 GHz, past the table
+  await expect(page.getByText('Outside 0.1 to 10 GHz a material table holds its end values.')).toBeVisible();
   expect(errors).toEqual([]);
 });

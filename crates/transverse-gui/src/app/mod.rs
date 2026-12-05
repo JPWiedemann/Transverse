@@ -362,7 +362,8 @@ impl App {
                 .collect()
         };
         let own = self.form.own_materials.clone();
-        let Some(action) = dialog.show(ctx, &own, &uses) else { return };
+        let f_hz = form.frequency(&*model);
+        let Some(action) = dialog.show(ctx, &own, &uses, f_hz) else { return };
         let mut own = own;
         match action {
             Action::Save(m, assign_to) => {

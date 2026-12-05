@@ -2,6 +2,7 @@
 // transverse-gui/views/loss.rs; the numbers come from the wasm module (`sample`).
 
 import { SAMPLE_COLUMNS } from './engine';
+import type { DielectricInfo } from './types';
 import { FREQ_UNITS, factor, formatG, parseNumber, type UnitSystem } from './units';
 
 export type { UnitSystem };
@@ -82,4 +83,15 @@ export function readoutText(row: ArrayLike<number>, fGhz: number, units: UnitSys
   const v = (name: string, dbMm: number) =>
     `${name}: ${(dbMm * k).toFixed(5)} ${u1} (${(dbMm * kOther).toFixed(4)} ${other})`;
   return `f = ${formatG(fGhz)} GHz    ${v('Conductor', ac)}    ${v('Dielectric', ad)}    ${v('Total', ac + ad)}`;
+}
+
+/** What the loss plot says of the dielectrics (port of `DielectricInfo::caption`). */
+export const dielectricCaption = (info: DielectricInfo | undefined): string =>
+  info?.dispersive ? 'er, tan d of the materials at each frequency' : 'er, tan d constant';
+
+/** A note when a plot from 0 to `fmaxHz` shows much of the frequencies outside a material table (port of
+ * `DielectricInfo::range_note`): the plot starts at 0, so a table that begins in its first 2 % is fine. */
+export function tableRangeNote(info: DielectricInfo | undefined, fmaxHz: number): string | undefined {
+  const t = info?.tables.find(([a, b]) => fmaxHz > b * (1 + 1e-9) || a > 0.02 * fmaxHz);
+  return t ? `Outside ${formatG(t[0] / 1e9)} to ${formatG(t[1] / 1e9)} GHz a material table holds its end values.` : undefined;
 }

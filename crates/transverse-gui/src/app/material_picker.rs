@@ -5,10 +5,7 @@
 
 use eframe::egui::text::{LayoutJob, TextFormat};
 use eframe::egui::{self, Key, PopupCloseBehavior, TextEdit, Ui};
-use transverse_core::units::format_g;
-use transverse_lines::materials::{
-    CUSTOM, Material, MaterialClass, Properties, custom_matches, search_sorted,
-};
+use transverse_lines::materials::{CUSTOM, Material, MaterialClass, custom_matches, search_sorted};
 
 use super::App;
 use super::materials_dialog::MaterialsDialog;
@@ -19,17 +16,9 @@ const LIST_HEIGHT: f32 = 320.0;
 
 /// Values, frequency and source of a material, for its tooltip.
 pub(super) fn material_tip(m: &Material) -> String {
-    let values = match m.properties {
-        Properties::Dielectric { er, tand } => format!("er {}, tan d {}", format_g(er), format_g(tand)),
-        Properties::Conductor { sigma } => format!("{} MS/m", format_g(sigma / 1e6)),
-    };
-    let at = m.freq_hz.map(|f| format!(" at {} GHz", format_g(f / 1e9))).unwrap_or_default();
+    let values = m.summary();
     let mine = if m.is_own() { "\nOwn material" } else { "" };
-    if m.source.is_empty() {
-        format!("{values}{at}{mine}")
-    } else {
-        format!("{values}{at}{mine}\n{}", m.source)
-    }
+    if m.source.is_empty() { format!("{values}{mine}") } else { format!("{values}{mine}\n{}", m.source) }
 }
 
 /// The entry of a material in a list: its name, and a muted "built-in" tag after the library's (own materials

@@ -125,7 +125,7 @@ describe('form', () => {
       own: [],
       // own materials: their stated values
       valuesAt: (m, f) =>
-        m.id === 'gold' ? [4.1e7] : m.id === 'ro' ? [f === undefined ? 3.1 : 3 + 1e9 / f, 0.002] : 'Dielectric' in m.properties ? [m.properties.Dielectric.er, m.properties.Dielectric.tand] : [m.properties.Conductor.sigma],
+        m.id === 'gold' ? [4.1e7] : m.id === 'ro' ? [f === undefined ? 3.1 : 3 + 1e9 / f, 0.002] : 'Dielectric' in m.properties ? [m.properties.Dielectric.er, m.properties.Dielectric.tand] : 'Conductor' in m.properties ? [m.properties.Conductor.sigma] : [],
     };
     const none = () => undefined;
     const q = (text: string) => ({ kind: 'quantity', text, unit: '' });

@@ -134,7 +134,7 @@ mod tests {
         let own = Material {
             id: "user:1".into(),
             name: "House prepreg 1080".into(),
-            properties: super::super::Properties::Dielectric { er: 3.4, tand: 0.004 },
+            properties: super::super::Properties::dielectric(3.4, 0.004),
             freq_hz: None,
             source: String::new(),
         };

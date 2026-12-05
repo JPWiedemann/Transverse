@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { NP2DB, curvesFrom, effectiveFmaxHz, fmaxHz, lossAxes, readoutText, sweep, yTop } from './loss';
+import { NP2DB, curvesFrom, dielectricCaption, tableRangeNote, effectiveFmaxHz, fmaxHz, lossAxes, readoutText, sweep, yTop } from './loss';
 
 describe('loss helpers', () => {
   it('sweeps from fmax/n to fmax', () => {
@@ -47,5 +47,15 @@ describe('loss helpers', () => {
     expect(readoutText(row, 2, 'imperial')).toContain(`Total: ${(total * 25.4).toFixed(5)} dB/in (${total.toFixed(4)} dB/mm)`);
     expect(readoutText(row, 2, 'metric').startsWith('f = 2 GHz')).toBe(true);
     expect(lossAxes('imperial').label).toBe('Loss [dB/in]');
+  });
+
+  it('notes plots that leave a material table', () => {
+    const info = { dispersive: true, tables: [[1e8, 1e10]] as [number, number][] };
+    expect(tableRangeNote(info, 1e10)).toBeUndefined();
+    expect(tableRangeNote(info, 5e9)).toBeUndefined();
+    expect(tableRangeNote(info, 2e10)).toBe('Outside 0.1 to 10 GHz a material table holds its end values.');
+    expect(tableRangeNote(info, 1e9)).toBeDefined();
+    expect(dielectricCaption(info)).toBe('er, tan d of the materials at each frequency');
+    expect(dielectricCaption({ dispersive: false, tables: [] })).toBe('er, tan d constant');
   });
 });

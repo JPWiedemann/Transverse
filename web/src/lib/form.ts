@@ -2,7 +2,7 @@
 // dropdowns, flags and choices. Text is kept as typed so half-finished input is never lost;
 // conversion to internal units (mm, Hz) happens in `toParams`. Port of transverse-gui/form.rs.
 
-import type { Material, ParamSet, ParamSpec, Preset, Visibility } from './types';
+import type { Material, MaterialClass, ParamSet, ParamSpec, Preset, Visibility } from './types';
 import { FREQ_UNITS, LAMBDA, LEN_UNITS, factor as unitFactor, formatG, formatSig, parseNumber } from './units';
 
 export type FieldState =
@@ -314,7 +314,7 @@ export function typedProperties(specs: ParamSpec[], form: FormState, key: string
   return er === undefined || tand === undefined ? undefined : { Dielectric: { er, tand } };
 }
 
-export const materialClass = (m: Material) => ('Dielectric' in m.properties ? 'dielectric' : 'conductor');
+export const materialClass = (m: Material): MaterialClass => ('Conductor' in m.properties ? 'conductor' : 'dielectric');
 
 /** Significant digits of the er and tan d a picked dielectric shows (the analysis uses the exact values). */
 export const DIELECTRIC_DIGITS = 3;

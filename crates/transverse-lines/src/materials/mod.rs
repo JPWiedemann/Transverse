@@ -5,20 +5,29 @@
 //! settings file). It names the number fields it controls; [`resolve`] writes the values of a picked material into
 //! them, so a line type only ever sees numbers; the frontends show the same values, locked, in those fields.
 //!
-//! A dielectric whose values are stated at a frequency follows the Djordjevic-Sarkar model through that point
-//! ([`WidebandDebye`]), so the values written are those at the analysis frequency of the form. Conductors and
-//! dielectrics without a stated frequency are constant.
+//! A dielectric follows one of these models, and the values written are those at the analysis frequency of the
+//! form:
+//!
+//! - values stated at a frequency ([`Material::freq_hz`]) with loss: Djordjevic-Sarkar through that point
+//!   ([`WidebandDebye`], with the material's relaxation band or [`DEFAULT_BAND`]);
+//! - a multi-pole Debye model ([`MultiDebye`]) or a table of measured values ([`Table`]);
+//! - otherwise constant. Conductors are constant.
 
+mod curves;
+pub mod draft;
 mod library;
+mod paste;
 mod search;
 
 use serde::{Deserialize, Serialize};
-use transverse_core::dielectric::{DEFAULT_BAND, WidebandDebye};
+use transverse_core::dielectric::{DEFAULT_BAND, Dispersion, MultiDebye, Table, WidebandDebye};
 use transverse_core::{TvError, TvResult};
 
 use crate::model::{ParamKind, ParamSet, ParamSpec, ParamValue};
 
+pub use curves::{Curves, PREVIEW_RANGE, curves, notes};
 pub use library::library;
+pub use paste::{Pasted, parse_table};
 pub use search::{custom_matches, search, search_in, search_sorted};
 
 /// The id of "no material: the values as typed".
@@ -37,13 +46,20 @@ pub enum MaterialClass {
     Conductor,
 }
 
-/// The stated values of a material (at [`Material::freq_hz`] for a dielectric that has one).
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+/// The values of a material. A dielectric is stated as (er, tan d) at [`Material::freq_hz`], as a multi-pole
+/// Debye model, or as a table.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Properties {
     Dielectric {
         er: f64,
         tand: f64,
+        /// The relaxation band of the Djordjevic-Sarkar model through (er, tan d) at the stated frequency [Hz];
+        /// `None`: [`DEFAULT_BAND`].
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        band: Option<[f64; 2]>,
     },
+    Debye(MultiDebye),
+    Table(Table),
     /// Conductivity [S/m].
     Conductor {
         sigma: f64,
@@ -51,21 +67,21 @@ pub enum Properties {
 }
 
 impl Properties {
-    pub fn class(&self) -> MaterialClass {
-        match self {
-            Properties::Dielectric { .. } => MaterialClass::Dielectric,
-            Properties::Conductor { .. } => MaterialClass::Conductor,
-        }
+    /// A dielectric stated as (er, tan d), with the default band.
+    pub fn dielectric(er: f64, tand: f64) -> Self {
+        Properties::Dielectric { er, tand, band: None }
     }
 
-    /// The values in the order of the fields a material field of this class controls.
-    pub fn values(&self) -> Vec<f64> {
-        match *self {
-            Properties::Dielectric { er, tand } => vec![er, tand],
-            Properties::Conductor { sigma } => vec![sigma],
+    pub fn class(&self) -> MaterialClass {
+        match self {
+            Properties::Conductor { .. } => MaterialClass::Conductor,
+            _ => MaterialClass::Dielectric,
         }
     }
 }
+
+/// The frequency the values of a model without a stated frequency are shown at when no other is known [Hz].
+pub const REFERENCE_HZ: f64 = 1e9;
 
 /// A material: one of the library, or one of the user's own.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -73,7 +89,8 @@ pub struct Material {
     pub id: String,
     pub name: String,
     pub properties: Properties,
-    /// The frequency the values are given at [Hz] (`None`: no frequency stated, e.g. a conductivity).
+    /// The frequency (er, tan d) of a dielectric are given at [Hz] (`None`: constant; not used by the other
+    /// models).
     #[serde(default)]
     pub freq_hz: Option<f64>,
     /// Where the values come from, and how far they can be trusted (notes for the user's own materials).
@@ -91,25 +108,70 @@ impl Material {
         self.id.starts_with(OWN_PREFIX)
     }
 
-    /// The frequency model of a dielectric with a stated frequency and loss (`None`: constant).
-    pub fn model(&self) -> Option<WidebandDebye> {
-        match (self.properties, self.freq_hz) {
-            (Properties::Dielectric { er, tand }, Some(f0)) if tand > 0.0 => {
-                WidebandDebye::from_point(er, tand, f0, DEFAULT_BAND)
+    /// The frequency model of a dielectric (`None`: constant).
+    pub fn model(&self) -> Option<Dispersion> {
+        match &self.properties {
+            Properties::Dielectric { er, tand, band } => {
+                let f0 = self.freq_hz?;
+                if *tand <= 0.0 {
+                    return None;
+                }
+                let band = band.map_or(DEFAULT_BAND, |[a, b]| (a, b));
+                WidebandDebye::from_point(*er, *tand, f0, band).map(Dispersion::Wideband)
             }
-            _ => None,
+            Properties::Debye(m) => Some(Dispersion::Debye(m.clone())),
+            Properties::Table(t) => Some(Dispersion::Table(t.clone())),
+            Properties::Conductor { .. } => None,
         }
     }
 
-    /// The values at the frequency `f` [Hz], in the order of the fields a material field controls; the stated
-    /// values without a frequency or for a constant material.
+    /// The values at the frequency `f` [Hz], in the order of the fields a material field controls (er and tan d,
+    /// or sigma). Without a frequency: the stated values, or a model's at its stated frequency or at
+    /// [`REFERENCE_HZ`].
     pub fn values_at(&self, f: Option<f64>) -> Vec<f64> {
-        match (self.model(), f) {
-            (Some(m), Some(f)) if f > 0.0 => {
-                let (er, tand) = m.at(f);
-                vec![er, tand]
+        match &self.properties {
+            Properties::Conductor { sigma } => vec![*sigma],
+            Properties::Dielectric { er, tand, .. } if f.is_none() => vec![*er, *tand],
+            _ => match self.model() {
+                Some(m) => {
+                    let (er, tand) = m.at(f.filter(|f| *f > 0.0).or(self.freq_hz).unwrap_or(REFERENCE_HZ));
+                    vec![er, tand]
+                }
+                None => match self.properties {
+                    Properties::Dielectric { er, tand, .. } => vec![er, tand],
+                    _ => Vec::new(),
+                },
+            },
+        }
+    }
+
+    /// Whether the values change with frequency.
+    pub fn is_dispersive(&self) -> bool {
+        self.model().is_some()
+    }
+
+    /// The values in a few words, e.g. "er 3.66, tan d 0.0037 at 10 GHz", "Debye, 2 poles", "58 MS/m".
+    pub fn summary(&self) -> String {
+        use transverse_core::units::format_g;
+        let ghz = |f: f64| format!("{} GHz", format_g(f / 1e9));
+        match &self.properties {
+            Properties::Dielectric { er, tand, .. } => {
+                let at = self.freq_hz.map(|f| format!(" at {}", ghz(f))).unwrap_or_default();
+                format!("er {}, tan d {}{at}", format_g(*er), format_g(*tand))
             }
-            _ => self.properties.values(),
+            Properties::Debye(m) => {
+                let n = m.poles.len();
+                format!(
+                    "multi-pole Debye, {n} pole{}, eps_inf {}",
+                    if n == 1 { "" } else { "s" },
+                    format_g(m.eps_inf)
+                )
+            }
+            Properties::Table(t) => {
+                let (a, b) = t.range();
+                format!("table, {} rows, {} to {}", t.rows().len(), ghz(a), ghz(b))
+            }
+            Properties::Conductor { sigma } => format!("{} MS/m", format_g(sigma / 1e6)),
         }
     }
 
@@ -122,17 +184,24 @@ impl Material {
         if self.id.trim().is_empty() || self.id == CUSTOM {
             return Err("the material needs an id other than \"custom\"".into());
         }
-        match self.properties {
-            Properties::Dielectric { er, tand } => {
-                if !(er >= 1.0 && er.is_finite()) {
+        match &self.properties {
+            Properties::Dielectric { er, tand, band } => {
+                if !(*er >= 1.0 && er.is_finite()) {
                     return Err("er must be at least 1".into());
                 }
-                if !(0.0..1.0).contains(&tand) {
+                if !(0.0..1.0).contains(tand) {
                     return Err("tan d must be at least 0 and below 1".into());
                 }
+                if let Some([a, b]) = band
+                    && !(*a > 0.0 && b > a && b.is_finite())
+                {
+                    return Err("the band must run from a frequency above 0 to a higher one".into());
+                }
             }
+            Properties::Debye(m) => m.check()?,
+            Properties::Table(t) => t.check()?,
             Properties::Conductor { sigma } => {
-                if !(sigma > 0.0 && sigma.is_finite()) {
+                if !(*sigma > 0.0 && sigma.is_finite()) {
                     return Err("the conductivity must be above 0".into());
                 }
             }
@@ -146,7 +215,8 @@ impl Material {
                 && self.model().is_none()
             {
                 return Err(
-                    "no causal frequency model has these values: the loss is too high for this er".into()
+                    "no causal frequency model has these values: the loss is too high for this er and band"
+                        .into(),
                 );
             }
         }
@@ -287,15 +357,16 @@ mod tests {
             m.check().unwrap_or_else(|e| panic!("{}: {e}", m.id));
             assert!(lib[..i].iter().all(|o| o.id != m.id && o.name != m.name), "{} twice", m.id);
             match m.properties {
-                Properties::Dielectric { er, tand } => {
+                Properties::Dielectric { er, tand, .. } => {
                     assert!((1.0..=100.0).contains(&er) && (0.0..0.1).contains(&tand), "{}", m.id);
                 }
                 Properties::Conductor { sigma } => assert!((1e6..1e8).contains(&sigma), "{}", m.id),
+                _ => {}
             }
             if let Some(f) = m.freq_hz {
                 assert!(f > 0.0, "{}", m.id);
                 // the model exists and passes through the stated values
-                if let Properties::Dielectric { er, tand } = m.properties {
+                if let Properties::Dielectric { er, tand, .. } = m.properties {
                     assert!(tand == 0.0 || m.model().is_some(), "{}: no model", m.id);
                     let v = m.values_at(Some(f));
                     assert!((v[0] - er).abs() < 1e-12 && (v[1] - tand).abs() < 1e-15, "{}: {v:?}", m.id);
@@ -315,7 +386,7 @@ mod own_tests {
         Material {
             id: "user:1".into(),
             name: "House prepreg".into(),
-            properties: Properties::Dielectric { er, tand },
+            properties: Properties::dielectric(er, tand),
             freq_hz,
             source: String::new(),
         }

@@ -1,5 +1,3 @@
-//! Frequency-dependent dielectrics.
-//!
 //! Djordjevic-Sarkar (wideband Debye): a continuum of Debye relaxations spread evenly on a log frequency scale
 //! between `f1` and `f2`,
 //!

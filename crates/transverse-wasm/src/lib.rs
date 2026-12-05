@@ -19,6 +19,8 @@ use transverse_lines::render::raster::{self, FieldMode, Legend, RasterSpec};
 use transverse_lines::{find_model, registry};
 use wasm_bindgen::prelude::*;
 
+mod materials;
+
 fn js_err(e: impl std::fmt::Display) -> JsError {
     JsError::new(&e.to_string())
 }
@@ -82,53 +84,6 @@ pub fn param_specs(line_id: &str) -> Result<String, JsError> {
     json(model(line_id)?.params())
 }
 
-/// The built-in materials (`Material` list: `{id, name, properties: {Dielectric: {er, tand}} | {Conductor:
-/// {sigma}}, freq_hz, source}`), for the material dropdowns of the form.
-#[wasm_bindgen]
-pub fn materials() -> Result<String, JsError> {
-    json(transverse_lines::materials::library())
-}
-
-/// A material of the frontend (library or own), as JSON.
-fn material_of(material_json: &str) -> Result<transverse_lines::materials::Material, JsError> {
-    serde_json::from_str(material_json).map_err(|e| JsError::new(&format!("invalid material: {e}")))
-}
-
-/// The values of a material (JSON, as [`materials`] lists them or an own one) at the frequency `f_hz` (stated
-/// values for `undefined`), in the order of the fields a material field controls (`[er, tan d]` or `[sigma]`).
-#[wasm_bindgen]
-pub fn material_values(material_json: &str, f_hz: Option<f64>) -> Result<Vec<f64>, JsError> {
-    Ok(material_of(material_json)?.values_at(f_hz))
-}
-
-/// Why a material (JSON) cannot be used, `undefined` if it can: the checks the solver makes of an own material.
-#[wasm_bindgen]
-pub fn material_check(material_json: &str) -> Result<Option<String>, JsError> {
-    Ok(material_of(material_json)?.check().err())
-}
-
-/// The materials of a class (`"dielectric"`, `"conductor"`) among the own ones (`own_json`, a list) and the
-/// library that match a query, best first, and whether "Custom" matches too: `{custom: bool, ids: [string]}` (the
-/// fuzzy search of the desktop app): by name for an empty query, else best first and by name among equal matches.
-#[wasm_bindgen]
-pub fn material_search(class: &str, query: &str, own_json: &str) -> Result<String, JsError> {
-    use transverse_lines::materials::{Material, MaterialClass, custom_matches, search_sorted};
-    let class = match class {
-        "dielectric" => MaterialClass::Dielectric,
-        "conductor" => MaterialClass::Conductor,
-        _ => return Err(JsError::new(&format!("unknown material class '{class}'"))),
-    };
-    let own: Vec<Material> =
-        serde_json::from_str(own_json).map_err(|e| JsError::new(&format!("invalid materials: {e}")))?;
-    #[derive(Serialize)]
-    struct Found<'a> {
-        custom: bool,
-        ids: Vec<&'a str>,
-    }
-    let ids = search_sorted(&own, class, query).into_iter().map(|m| m.id.as_str()).collect();
-    json(&Found { custom: custom_matches(query), ids })
-}
-
 /// Default values of all parameters.
 #[wasm_bindgen]
 pub fn defaults(line_id: &str) -> Result<String, JsError> {
@@ -186,6 +141,7 @@ struct Summary<'a> {
     report: &'a str,
     sheet: &'a transverse_lines::results::ResultSheet,
     accuracy: &'a Option<transverse_core::quasistatic::Accuracy>,
+    dielectrics: &'a transverse_lines::model::DielectricInfo,
     has_field: bool,
 }
 
@@ -265,6 +221,7 @@ impl AnalysisHandle {
             report: &self.analysis.report,
             sheet: &self.analysis.sheet,
             accuracy: &self.analysis.accuracy,
+            dielectrics: &self.analysis.dielectrics,
             has_field: self.analysis.field.is_some(),
         })
     }

@@ -522,7 +522,7 @@ fn a_library_material_sets_the_numbers_it_controls() {
     set.set("mat_cond", ParamValue::Text("gold".into()));
     let p = PlanarParams::from_set(&set).unwrap();
     let ro = materials::find("ro4003c").unwrap();
-    let Properties::Dielectric { er, tand } = ro.properties else { panic!() };
+    let Properties::Dielectric { er, tand, .. } = ro.properties else { panic!() };
     // the values at the analysis frequency (1 GHz): a little higher Dk than at 10 GHz, where they are stated
     assert_eq!(vec![p.er2, p.tand2], ro.values_at(Some(1e9)), "the typed er2 is overridden");
     assert!(p.er2 > er && p.er2 < er * 1.01 && (p.tand2 / tand - 1.0).abs() < 0.05, "{} {}", p.er2, p.tand2);
@@ -571,7 +571,7 @@ fn an_own_material_comes_inline_and_is_checked() {
     let own = Material {
         id: "user:7".into(),
         name: "House prepreg".into(),
-        properties: Properties::Dielectric { er: 3.4, tand: 0.004 },
+        properties: Properties::dielectric(3.4, 0.004),
         freq_hz: Some(1e9),
         source: "measured".into(),
     };
@@ -587,7 +587,7 @@ fn an_own_material_comes_inline_and_is_checked() {
     assert_eq!(PlanarParams::from_set(&serde_json::from_str(&json).unwrap()).unwrap(), p);
     // an unusable definition and one of the wrong class are refused
     let mut bad = own.clone();
-    bad.properties = Properties::Dielectric { er: 0.5, tand: 0.0 };
+    bad.properties = Properties::dielectric(0.5, 0.0);
     set.set("mat1", ParamValue::Material(Box::new(bad)));
     assert!(PlanarParams::from_set(&set).unwrap_err().to_string().contains("er must be at least 1"));
     set.set("mat_cond", ParamValue::Material(Box::new(own)));
